@@ -1306,3 +1306,11 @@ clearance to the other pads of the group (`Board::tie_anchor`). On R110 the sens
 0.225 mm inside of the middle of their pads and the current tracks 0.15 mm outside of the middle
 of theirs. The own check, strict as before the waiver, reports nothing there.
 
+
+KiCad 10 on the result (default settings, seeds 0 to 2): Lichtschnitzel, Duo and Injector have no
+finding on copper and no open connection, nine of nine. On the LED controller the DRC stays
+empty at R110 with either set of UUIDs for the sense tracks and with the two swapped.
+
+KiCad now runs where the cloud threads work as well (10.0.8 from the PPA
+`kicad/kicad-10.0-releases`; the environment allows `ppa.launchpadcontent.net`,
+`keyserver.ubuntu.com` and `api.launchpad.net`), so the DRC is at hand for every such look.
