@@ -256,7 +256,7 @@ impl Feed {
         let data = self.shared.state.lock().unwrap().answer(0, 0);
         let tag = format!(
             "<script id=\"gb-recording\" type=\"application/octet-stream\">{}</script>",
-            base64(&data)
+            base64(&pack(&data))
         );
         VIEWER.replacen(RECORDING_SLOT, &tag, 1)
     }
@@ -285,6 +285,130 @@ fn pad4(out: &mut Vec<u8>, with: u8) {
     while out.len() % 4 != 0 {
         out.push(with);
     }
+}
+
+/// In a recording a number is kept to this many parts of a millimetre: a micrometre.
+const PACK_SCALE: f64 = 1000.0;
+
+/// The numbers of a frame come in runs of one kind (see [`frame`]), and a number is nearest to
+/// the one this many places before it: the x before an x of a track, the same field of the via
+/// before.
+fn strides(head: &Value, floats: usize) -> Vec<(usize, usize)> {
+    let n = |k: &str| head["n"][k].as_u64().unwrap_or(0) as usize;
+    let mut runs = vec![
+        (n("line_floats"), 2),
+        (8 * n("dots"), 8),
+        (5 * n("open"), 5),
+        (3 * n("explored"), 3),
+        (2 * n("spots"), 2),
+    ];
+    let known: usize = runs.iter().map(|r| r.0).sum();
+    // a head that does not add up: the numbers one by one, nothing is lost
+    if known != floats {
+        runs = vec![(floats, 1)];
+    }
+    runs
+}
+
+/// The answer of a feed (`State::answer`) as a recording keeps it, a quarter to a fifth of its
+/// size. The numbers of the frames are most of an answer, and as 32 bit floats they hardly
+/// compress. Here each is rounded to a micrometre, written as the difference to its neighbour
+/// of the same kind ([`strides`]) and zigzag coded, and the four bytes of all numbers go into
+/// four planes of their own, so that the many small differences are long runs of zeros in
+/// three of them. Then zlib. The layout before zlib, little endian: `GBP1`, the length of the
+/// rest, the count of numbers, the rest (the answer without the numbers of its frames: its
+/// start, and per item its twelve bytes and the scene or the head of the frame), the planes.
+fn pack(answer: &[u8]) -> Vec<u8> {
+    let u32_at = |at: usize| u32::from_le_bytes(answer[at..at + 4].try_into().unwrap()) as usize;
+    let mut at = (16 + u32_at(12) + 3) & !3;
+    let mut rest = answer[..at].to_vec();
+    let mut planes: [Vec<u8>; 4] = Default::default();
+    while at + 12 <= answer.len() {
+        let (kind, len) = (u32_at(at) as u32, u32_at(at + 8));
+        let body = &answer[at + 12..at + 12 + len];
+        rest.extend_from_slice(&answer[at..at + 12]);
+        at += 12 + len;
+        if kind != KIND_FRAME {
+            rest.extend_from_slice(body);
+            continue;
+        }
+        let head_len = u32::from_le_bytes(body[..4].try_into().unwrap()) as usize;
+        let (head, floats) = body.split_at(4 + head_len);
+        rest.extend_from_slice(head);
+        let head: Value = serde_json::from_slice(&head[4..]).unwrap_or(Value::Null);
+        let values: Vec<i64> = floats
+            .chunks_exact(4)
+            .map(|c| {
+                let x = f32::from_le_bytes(c.try_into().unwrap()) as f64 * PACK_SCALE;
+                if x.is_finite() {
+                    x.round().clamp(-1e9, 1e9) as i64
+                } else {
+                    0
+                }
+            })
+            .collect();
+        let mut start = 0;
+        for (count, stride) in strides(&head, values.len()) {
+            for i in start..start + count {
+                let d = values[i] - if i >= start + stride { values[i - stride] } else { 0 };
+                let z = ((d << 1) ^ (d >> 63)) as u32;
+                for (plane, byte) in planes.iter_mut().zip(z.to_le_bytes()) {
+                    plane.push(byte);
+                }
+            }
+            start += count;
+        }
+    }
+    let mut out = b"GBP1".to_vec();
+    out.extend_from_slice(&(rest.len() as u32).to_le_bytes());
+    out.extend_from_slice(&(planes[0].len() as u32).to_le_bytes());
+    out.extend_from_slice(&rest);
+    planes.iter().for_each(|p| out.extend_from_slice(p));
+    miniz_oxide::deflate::compress_to_vec_zlib(&out, 8)
+}
+
+/// [`pack`] back into an answer, as the viewer page does it (`unpack` there).
+#[cfg(test)]
+fn unpack(packed: &[u8]) -> Vec<u8> {
+    let raw = miniz_oxide::inflate::decompress_to_vec_zlib(packed).unwrap();
+    assert_eq!(&raw[..4], b"GBP1");
+    let u32_of = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap()) as usize;
+    let (rest_len, count) = (u32_of(&raw, 4), u32_of(&raw, 8));
+    let rest = &raw[12..12 + rest_len];
+    let planes = &raw[12 + rest_len..];
+    let mut at = (16 + u32_of(rest, 12) + 3) & !3;
+    let mut out = rest[..at].to_vec();
+    let mut next = 0;
+    while at + 12 <= rest.len() {
+        let (kind, len) = (u32_of(rest, at) as u32, u32_of(rest, at + 8));
+        out.extend_from_slice(&rest[at..at + 12]);
+        at += 12;
+        if kind != KIND_FRAME {
+            out.extend_from_slice(&rest[at..at + len]);
+            at += len;
+            continue;
+        }
+        let head_len = u32_of(rest, at);
+        out.extend_from_slice(&rest[at..at + 4 + head_len]);
+        let head: Value = serde_json::from_slice(&rest[at + 4..at + 4 + head_len]).unwrap_or(Value::Null);
+        at += 4 + head_len;
+        let floats = (len - 4 - head_len) / 4;
+        let mut values: Vec<i64> = Vec::with_capacity(floats);
+        let mut start = 0;
+        for (n, stride) in strides(&head, floats) {
+            for i in start..start + n {
+                let z = u32::from_le_bytes(std::array::from_fn(|k| planes[k * count + next])) as i64;
+                next += 1;
+                let d = (z >> 1) ^ -(z & 1);
+                values.push(d + if i >= start + stride { values[i - stride] } else { 0 });
+            }
+            start += n;
+        }
+        for v in values {
+            out.extend_from_slice(&((v as f64 / PACK_SCALE) as f32).to_le_bytes());
+        }
+    }
+    out
 }
 
 fn base64(data: &[u8]) -> String {
@@ -781,7 +905,59 @@ mod tests {
         feed.begin("recorded");
         views(&feed, &Board::default(), 1);
         let page = feed.recording();
-        assert!(page.contains(&base64(&feed.poll(0, 0, false, Duration::ZERO))));
+        assert!(page.contains(&base64(&pack(&feed.poll(0, 0, false, Duration::ZERO)))));
         assert!(!page.contains(RECORDING_SLOT));
+    }
+
+    /// What a recording keeps is the feed again: the same items with the same scenes and
+    /// heads, and every number of a frame within half a micrometre.
+    #[test]
+    fn a_packed_feed_unpacks_to_the_feed_within_a_micrometre() {
+        let pts: Vec<Point> = (0..40)
+            .map(|i| Point {
+                x: 12.3456 + 0.1 * i as f64,
+                y: 78.9 - 0.0371 * (i * i) as f64,
+            })
+            .collect();
+        let explored = [(Point { x: 1.0, y: 2.0 }, 0u8), (Point { x: 150.25, y: 99.9999 }, 3)];
+        let spots = [Point { x: -3.5, y: 4.25 }];
+        let feed = Feed::new();
+        feed.begin("packed");
+        let watch = feed.watch(&Board::default());
+        for stage in [Stage::Laying, Stage::Best] {
+            let mut v = View::empty(stage, "a phase");
+            v.lines.push(gummiband_core::watch::Line {
+                pts: &pts,
+                width: 0.2,
+                layer: 0,
+                net: 7,
+                conn: UNTAGGED,
+            });
+            v.explored = &explored;
+            v.spots = &spots;
+            watch.show(&v);
+        }
+        let answer = feed.poll(0, 0, false, Duration::ZERO);
+        let back = unpack(&pack(&answer));
+        assert_eq!(back.len(), answer.len());
+        assert_eq!(items(&back), items(&answer));
+        let floats = |b: &[u8]| -> Vec<f32> {
+            b.chunks_exact(4)
+                .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
+                .collect()
+        };
+        assert_eq!(items(&answer).iter().filter(|i| i.0 == KIND_FRAME).count(), 2);
+        // the feed ends with the numbers of its last frame: 5 and 80 of the track, 6 of the
+        // places looked at, 2 of the spot
+        let tail = answer.len() - 4 * 93;
+        // up to the numbers of the first frame the two are the same bytes, and so is the item
+        // and the head of the second
+        let first = tail - 12 - 4 - 188 - 4 * 93;
+        assert_eq!(&back[..first], &answer[..first]);
+        assert_eq!(&back[first + 4 * 93..tail], &answer[first + 4 * 93..tail]);
+        let (fa, fb) = (floats(&answer[tail..]), floats(&back[tail..]));
+        assert!(fa[0] == 40.0 && fb[0] == 40.0 && fa[4] == -1.0 && fb[4] == -1.0);
+        let worst = fa.iter().zip(&fb).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+        assert!(worst > 0.0 && worst < 0.00051, "{worst}");
     }
 }

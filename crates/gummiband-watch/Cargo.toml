@@ -7,4 +7,5 @@ description = "Watch a Gummiband route while it runs: the feed of views, a small
 
 [dependencies]
 gummiband-core.workspace = true
+miniz_oxide = "0.9.1"
 serde_json.workspace = true
