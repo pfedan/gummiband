@@ -1101,6 +1101,35 @@ impl<'a> Router<'a> {
             .map(|&p| self.pin_room(p, clr).min(0.4))
             .fold(f64::INFINITY, f64::min);
         let neck_w = self.board.rules.min_track_width.max(pad_w).min(cls.track_width);
+        // A pin in a rule area with a track width of its own: the area is the neck, at the
+        // width of the area. A track has one neck width, so the other pins keep their zones
+        // only where that width is allowed outside the area too.
+        let local = crate::knobs::LOCAL_RULES.on();
+        let area_of = |p: usize| {
+            let pos = self.board.pins[p].pos;
+            self.board
+                .rule_areas
+                .iter()
+                .filter(|a| local && a.rect.contains(pos))
+                .filter_map(|a| a.track.map(|w| (a.rect, w)))
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+        };
+        let areas: Vec<(Rect, f64)> = pins.iter().filter_map(|&p| area_of(p)).collect();
+        if let Some(w) = areas.iter().map(|a| a.1).min_by(f64::total_cmp)
+            && w < neck_w - 1e-9
+            && cls.min_width.is_none()
+        {
+            let mut zones: Vec<Rect> = areas.iter().map(|a| a.0).collect();
+            if w >= self.board.rules.width_floor() - 1e-9 {
+                for &p in pins.iter().filter(|&&p| area_of(p).is_none()) {
+                    let pin = &self.board.pins[p];
+                    let mut r = Rect::empty();
+                    r.add(pin.pos);
+                    zones.push(r.grow(pin.size.0.max(pin.size.1) / 2.0 + 0.8));
+                }
+            }
+            return (zones, w);
+        }
         if neck_w >= cls.track_width - 1e-9 {
             return (Vec::new(), cls.track_width);
         }

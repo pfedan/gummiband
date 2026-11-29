@@ -99,8 +99,8 @@ pub fn read_board(path: &Path, opts: &ReadOptions) -> Result<KicadBoard> {
         kb.board.rule_areas = std::mem::take(&mut kb.board.rule_areas)
             .into_iter()
             .filter_map(|mut a| {
-                let (_, clearance, via, hole) = rules.iter().find(|r| r.0 == a.name)?;
-                (a.clearance, a.via, a.hole) = (*clearance, *via, *hole);
+                let (_, clearance, via, hole, track) = rules.iter().find(|r| r.0 == a.name)?;
+                (a.clearance, a.via, a.hole, a.track) = (*clearance, *via, *hole, *track);
                 Some(a)
             })
             .collect();
@@ -1147,6 +1147,7 @@ impl Reader {
                         clearance: None,
                         via: None,
                         hole: None,
+                        track: None,
                         why: String::new(),
                     });
                 }

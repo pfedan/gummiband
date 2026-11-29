@@ -795,7 +795,15 @@ fn min_widths(board: &Board, geo: &Geometry) -> Vec<Violation> {
     for t in &geo.tracks {
         for w in t.pts.windows(2) {
             let width = t.piece_width(w[0], w[1]);
-            if floor > 0.0 && width < floor - 1e-6 && w[0].dist(w[1]) > 1e-6 {
+            // a rule area with a track width of its own allows it where the piece touches it
+            let allowed = |a: &crate::board::RuleArea| {
+                a.track.is_some_and(|m| width >= m - 1e-6) && a.rect.dist_seg(w[0], w[1]) <= width / 2.0
+            };
+            if floor > 0.0
+                && width < floor - 1e-6
+                && w[0].dist(w[1]) > 1e-6
+                && !(crate::knobs::LOCAL_RULES.on() && board.rule_areas.iter().any(allowed))
+            {
                 out.push(Violation {
                     what: format!("width {} below the board minimum", board.nets[t.net as usize].name),
                     nets: (t.net, None),

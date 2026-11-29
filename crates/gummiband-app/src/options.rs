@@ -226,7 +226,7 @@ pub const OPTIONS: &[OptionDoc] = &[
     choice(
         "field_rules",
         "off",
-        "Finer rules inside a ball field that cannot be left at the rules of the board: the clearance and the via of a fab step, only in a rule area around the field, written with its custom rule and named in the report.",
+        "Finer rules inside a ball field that cannot be left at the rules of the board: the clearance, the via and where a track of the class does not pass between two balls the track width of a fab step, only in a rule area around the field, written with its custom rule and named in the report.",
         &[
             word(
                 "off",
@@ -234,7 +234,7 @@ pub const OPTIONS: &[OptionDoc] = &[
             ),
             word(
                 "auto",
-                "Per field the mildest step at which a track passes between two balls and a via fits between four.",
+                "Per field the mildest step at which a track of the class or of the step passes between two balls and a via fits between four.",
             ),
             word("5mil", "0.127 mm clearance, vias of 0.5/0.25 mm."),
             word("4mil", "0.1 mm clearance, vias of 0.45/0.2 mm."),

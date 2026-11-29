@@ -1234,3 +1234,18 @@ via (0.5 mm). The edge clearance without a project stays at 0.3 mm (KiCad: 0.5 m
 
 Open: a width of its own for tracks in a field (0.5 mm pitch), and the findings of a few
 micrometres that the relaxation leaves (`GB_VIA_WALLS`, an experiment, off).
+
+### A track width of the field
+
+A field whose balls leave no room for a track of the class even at the clearance of a step
+(0.5 mm pitch: 0.27 mm between balls of 0.23 mm) gets the least track of the step as well:
+the rule area carries a track width, the neck of a connection with a ball in the area is the
+whole area at that width, the check allows it where a piece touches the area, and the rule
+file gets `track_width`. The 3 mil step keeps 0.15 mm between copper and its drill of 0.15 mm
+instead of 0.2 mm, so its via fits between four balls at 0.5 mm pitch. A track has one neck
+width: the pins outside the area keep their neck zones only where the board allows that width.
+
+Measured on OrangeCrab (U3: 18 x 18 at 0.5 mm; draft, seeds 1 to 3, `--field-rules auto`):
+587/592/597 of 735 routed before, 665/666/662 with it; the route takes 4 to 5 minutes instead
+of half a minute, the field is searched now. Glasgow and ulx3s (0.8 mm) keep their rules. Hashes
+unchanged (27 runs).
