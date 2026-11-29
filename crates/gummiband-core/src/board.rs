@@ -7,6 +7,8 @@ use crate::geom::{Point, Polygon, Rect, Shape};
 
 /// Distance kept from rule areas: KiCad flags a track that merely touches one.
 pub const KEEPOUT_GAP: f64 = 0.02;
+/// How far beside a pad of a net tie a place still counts as on it, in mm.
+pub const TIE_EPS: f64 = 0.001;
 /// Copper thickness of a layer without a stackup (1 oz).
 pub const COPPER_MM: f64 = 0.035;
 /// Plating of a via barrel (IPC class 2 average).
@@ -370,6 +372,11 @@ pub struct Board {
     /// ([`Board::with_offsets`]) lays them out anew.
     #[serde(default)]
     pub exits_on: bool,
+    /// Net ties: the pins that a footprint names in a pad group (`net_tie_pad_groups`), each
+    /// with the number of its group. The pads of one group are joined on purpose (a Kelvin
+    /// shunt, a star point), see [`Board::tie_waives`].
+    #[serde(default)]
+    pub tied: std::collections::BTreeMap<usize, u32>,
 }
 
 /// The way a track leaves a pad in a tight row: one straight piece on the middle line of the
@@ -1228,6 +1235,42 @@ impl Board {
             .map(|(_, m)| *m)
             .chain(areas)
             .reduce(f64::min)
+    }
+
+    /// The pads of `net` that a net tie joins to the pad of obstacle `o`: the pads of the same
+    /// footprint in a pad group, on a layer of `o`. Empty for every obstacle that is no pad of a
+    /// net tie.
+    pub fn tie_pads(&self, net: NetId, o: &Obstacle) -> impl Iterator<Item = &Obstacle> {
+        let part = o
+            .pin
+            .filter(|p| self.tied.contains_key(p))
+            .map(|p| self.pins[p].footprint.as_str());
+        self.tied
+            .keys()
+            .filter(move |&&q| part.is_some_and(|f| self.pins[q].footprint == f) && self.pins[q].net == net)
+            .flat_map(|&q| self.pins[q].obstacles.iter().map(|&i| &self.obstacles[i]))
+            .filter(|t| t.layers.iter().any(|l| o.layers.has(l)))
+    }
+
+    /// Whether copper of `net` may come nearer to the pad `o` of another net than the clearance
+    /// at `at`, the place where the two are nearest: it may where that place lies on a pad of
+    /// its own net which a net tie joins to `o`. This is KiCad's rule (`IsNetTieExclusion`): a
+    /// track that enters its pad of a net tie is where the nets are meant to meet, and anywhere
+    /// else it keeps its clearance to the other pad.
+    pub fn tie_waives(&self, net: NetId, o: &Obstacle, at: &[crate::geom::Point]) -> bool {
+        !self.tied.is_empty()
+            && self
+                .tie_pads(net, o)
+                .any(|t| at.iter().any(|&p| t.shape.dist_to_point(p) <= TIE_EPS))
+    }
+
+    /// Whether a net tie joins the pads of the two pins: both in the same pad group of one
+    /// footprint. Such pads may touch and overlap whatever their nets are.
+    pub fn tied_pins(&self, p: usize, q: usize) -> bool {
+        match (self.tied.get(&p), self.tied.get(&q)) {
+            (Some(a), Some(b)) => a == b && self.pins[p].footprint == self.pins[q].footprint,
+            _ => false,
+        }
     }
 
     /// Clearance between copper of a net and a hole.

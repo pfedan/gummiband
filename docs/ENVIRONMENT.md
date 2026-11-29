@@ -70,6 +70,7 @@ Each turns off a behaviour that is on by default (or, for the `GB_NO_*` names, a
 | `GB_VIA_WALLS` | set to anything | off | Experiment. In the relaxation a via never comes to rest inside the clearance of a fixed thing (a pad, a hole, kept copper, a keepout): the pushes of the tracks on its other side add up over their pieces and would hold it a few micrometres inside. Where two fixed things leave it no room, it rests between them as before. |
 | `GB_ZIP` | `0` turns it off | on | Pairs the search pulled together close up to their gap at the end (`pairs::zip`). |
 | `GB_GOAL_CHECK` | `0` turns it off | on | A search asks early whether its goal is shut in. The results are the same without, only slower. |
+| `GB_CUTS` | `0` turns it off | on | The search counts the tracks across the second diagonal of two triangles as it counts them on an edge, where both ends of that cut are fixed copper: two tracks do not go through a gap between two pads that has room for one. |
 | `GB_BANDIT` | `0` turns it off | on | Open end, combination A: the via price of a move is drawn by what has won on this board (Thompson sampling). |
 | `GB_AIM_COST` | number | 0.25 | Open end, combination A: this share of the moves aims at an expensive routed connection; `0` turns it off. |
 | `GB_PRUNE` | `0` turns it off | on | Open end, combination A: a mutant that cannot beat its parent is dropped before its relaxation. |

@@ -1234,3 +1234,48 @@ via (0.5 mm). The edge clearance without a project stays at 0.3 mm (KiCad: 0.5 m
 
 Open: a width of its own for tracks in a field (0.5 mm pitch), and the findings of a few
 micrometres that the relaxation leaves (`GB_VIA_WALLS`, an experiment, off).
+
+## Small findings after the route: net ties and the second diagonal (2026-11-29)
+
+A look at the few findings that the own check still reported on finished boards, sorted by
+cause instead of by spot. Two causes made up nearly all of them, and neither was one for the
+relaxation to settle afterwards.
+
+**Net ties.** The Kelvin shunt R110 of Lichtschnitzel, Duo and Injector has sense pads inside
+its power pads; the footprint names them as net tie groups. KiCad waives the clearance of a
+track to the other pad of a group where the track lies on its own pad. The reader dropped
+`net_tie_pad_groups`, so the own check reported 4 findings per run that KiCad does not have, the
+search priced them, and the pad exits treated the two pads as a tight row. Now the board holds
+the groups (`Board::tied`), the check waives what KiCad waives, and the exits leave these pads
+alone.
+
+**The second diagonal.** On Tigard two 0.2 mm tracks went through a gap of 0.984 mm between
+the corner of FB2.2 and the end of U3.15, where they need 1.000 mm. No edge of the mesh ran
+between these two pads: the triangulation had picked the other diagonal of the quadrilateral,
+and both tracks fit each of its edges. The search now counts the tracks between the two apexes
+across an edge as well, where both are fixed copper (see "Routing substrate" in
+`docs/ARCHITECTURE.md`).
+
+Own check, draft settings of the batch (`--seed` 0 to 2, Tigard 1 to 3), before and after:
+
+| Board | Before | After |
+| --- | --- | --- |
+| Lichtschnitzel | 4, 5, 4 findings | 0, 0, 0 |
+| Duo | 6, 5, 5 | 1, 1, 1 (a track narrower than its current asks) |
+| Injector | 0, 0, 0 | 0, 0, 0, the same boards |
+| Tigard | 11, 11, 0 | 0, 0, 0, and 12 s instead of 20 s |
+| esp_prog, splitflap_driver | 0 | 0, the same boards |
+
+The count of the second diagonal alone leaves the three own boards byte for byte the same and
+changes one of the 21 synthetic boards (four_signal_layers, clean before and after). It costs
+about 4 % of the time of a route: a bound from the widths and clearances of the tracks at hand
+sorts out the cuts with room to spare before anything is counted. `GB_CUTS=0` turns it off.
+
+Two examples for such a look: `stage_viol` prints the findings of the own check after each
+stage of the geometry, and `cuts` lists the second diagonals and edges over capacity next to
+the clearance spots of a finished route.
+
+Open: a confirmation with the KiCad DRC (no KiCad 10 where this was measured), the `current`
+finding on Duo, and vias in ball fields at draft settings (bga_dense: 8 spots, unchanged). The
+expected list of the geometry stand (`bench/geostand/expected.txt`) differed in 39 lines before
+this change as well and was left alone.

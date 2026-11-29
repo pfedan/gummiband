@@ -126,6 +126,7 @@ pub fn parse_board(text: String, pro: Option<&serde_json::Value>, opts: &ReadOpt
         edges: Vec::new(),
         movable: Vec::new(),
         fp_uuids: HashMap::new(),
+        tie_groups: 0,
         copper_uuids: HashMap::new(),
         mask_margin: 0.0,
         mask_copper: 0.0,
@@ -222,6 +223,8 @@ struct Reader {
     movable: Vec<String>,
     /// File ids of footprints and of copper with its obstacles, to resolve groups.
     fp_uuids: HashMap<String, String>,
+    /// Net tie pad groups read so far: the number of the next one.
+    tie_groups: u32,
     copper_uuids: HashMap<String, Vec<usize>>,
     /// `pad_to_mask_clearance` of the board.
     mask_margin: f64,
@@ -743,8 +746,24 @@ impl Reader {
             .is_some_and(|a| a.args().iter().any(|x| x.as_str() == Some("allow_soldermask_bridges")));
         let margin = fp.child_f64("solder_mask_margin").filter(|m| *m != 0.0);
         let margin = (!bridges).then_some(margin.unwrap_or(self.mask_margin));
+        let first_pin = self.b.pins.len();
         for pad in fp.children("pad") {
             self.read_pad(pad, pos, rot, &reference, margin);
+        }
+        // net ties: `(net_tie_pad_groups "1, 2" "4, 3")`, the pad numbers of each group
+        if let Some(groups) = fp.child("net_tie_pad_groups") {
+            for g in groups.args().iter().filter_map(|x| x.as_str()) {
+                let id = self.tie_groups;
+                self.tie_groups += 1;
+                for number in g.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+                    let name = format!("{reference}.{number}");
+                    for pin in first_pin..self.b.pins.len() {
+                        if self.b.pins[pin].name == name {
+                            self.b.tied.insert(pin, id);
+                        }
+                    }
+                }
+            }
         }
         let mut court = Rect::empty();
         for g in fp.args() {
@@ -1699,6 +1718,35 @@ mod tests {
         format!(
             r#"(footprint "t" (layer "F.Cu") (at {at}) (fp_text reference "{reference}" (at 0 0) (layer "F.Fab")) {inner})"#
         )
+    }
+
+    /// `net_tie_pad_groups` of a footprint: the pads of a group are tied, each group for itself.
+    #[test]
+    fn net_tie_pad_groups_are_read() {
+        let shunt = r#"(net_tie_pad_groups "1, 2" "4,3")
+            (pad "1" smd rect (at -3 0) (size 1.2 3.3) (layers "F.Cu") (net 1 "A"))
+            (pad "2" smd circle (at -2.25 0) (size 0.5 0.5) (layers "F.Cu") (net 2 "SA"))
+            (pad "3" smd circle (at 2.25 0) (size 0.5 0.5) (layers "F.Cu") (net 3 "SB"))
+            (pad "4" smd rect (at 3 0) (size 1.2 3.3) (layers "F.Cu") (net 4 "B"))"#;
+        let text = format!(
+            r#"(kicad_pcb (version 20240108) (generator "test")
+  (layers (0 "F.Cu" signal) (31 "B.Cu" signal))
+  (net 0 "") (net 1 "A") (net 2 "SA") (net 3 "SB") (net 4 "B")
+  (gr_rect (start 0 0) (end 40 20) (layer "Edge.Cuts"))
+  {} {})"#,
+            footprint("R1", "10 10", shunt),
+            footprint("R2", "30 10", PAD)
+        );
+        let b = parse_board(text, None, &ReadOptions::default()).unwrap().board;
+        let pin = |name: &str| b.pins.iter().position(|p| p.name == name).unwrap();
+        assert_eq!(b.tied.len(), 4);
+        assert!(b.tied_pins(pin("R1.1"), pin("R1.2")) && b.tied_pins(pin("R1.3"), pin("R1.4")));
+        assert!(!b.tied_pins(pin("R1.1"), pin("R1.4")) && !b.tied_pins(pin("R1.1"), pin("R2.1")));
+        // the current pad is the pad of its net that the tie joins to the sense pad
+        let sense = &b.obstacles[b.pins[pin("R1.2")].obstacles[0]];
+        let a = b.nets.iter().position(|n| n.name == "A").unwrap() as u32;
+        assert_eq!(b.tie_pads(a, sense).count(), 1);
+        assert!(b.tie_waives(a, sense, &[pt(7.2, 10.0)]) && !b.tie_waives(a, sense, &[pt(8.0, 10.0)]));
     }
 
     /// The opening of a pad is the pad and its margin: pad, then footprint, then board. The
