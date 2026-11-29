@@ -1208,3 +1208,29 @@ ends in the next hollow. Parts do not jump over each other or swap places; that 
 Open: the drift in an open ended run (its alternatives lie on the placement of the search), a
 measurement with the KiCad DRC, rotation, and the time (a drift that relaxes only the copper of
 the moving floes, or steps on the GPU).
+
+## Rules of a ball field (`--field-rules`)
+
+A ball field whose pitch does not fit the rules of the board gets a place with rules of its
+own: a named rule area over the field (the balls grown by one pitch) with the clearance, via
+and hole clearance of a fab step (5mil, 4mil, 3.5mil, 3mil; `auto` takes the first that fits).
+Off by default: without the option the warning of `info` names the step that would fit. The
+area and its rules are written to the board and to the `.kicad_dru`, and the report says so.
+Search, relaxation and check go by the rules of the place where both pieces lie.
+
+Measured (standard, seed 1, the rules of the file, `--field-rules auto`):
+
+| Board | routed before | routed with field rules |
+|---|---|---|
+| Glasgow revC | 743 of 811 | 809 of 811 |
+| ulx3s | 656 of 827 | 817 of 827 |
+
+KiCad 10.0.7 accepts area and rule; no via of the field's size lies outside the area.
+
+With it: the own check measures the hole clearance from the drill as KiCad does (against
+pads, kept copper and other vias), search and relaxation keep it, and a board without a
+project file is routed with KiCad's defaults for the hole clearance (0.25 mm) and the least
+via (0.5 mm). The edge clearance without a project stays at 0.3 mm (KiCad: 0.5 mm).
+
+Open: a width of its own for tracks in a field (0.5 mm pitch), and the findings of a few
+micrometres that the relaxation leaves (`GB_VIA_WALLS`, an experiment, off).
