@@ -175,10 +175,13 @@ the environment that belong to the pipeline are read there (`GB_SHIFT`, `GB_NO_T
 - `Net`: name, net class, pins, priority. Net class gives width, clearance, via size.
 - Net ties: a footprint may name groups of pads that are one piece of copper although their
   nets differ (KiCad's `net_tie_pad_groups`; a Kelvin shunt with sense pads inside its power
-  pads). `Board::tied` holds the group of each such pin. A track that lies on its own pad of a
-  group may come close to the other pads of the group there: the clearance check waives what
-  KiCad waives (the place of the finding lies within the pad of the track's net), and the pads
-  of a group are no tight row for the pad exits.
+  pads). `Board::tied` holds the group of each such pin. KiCad waives the clearance of a track
+  to the other pad of its group where it enters its own (`IsNetTieExclusion`), but only in one
+  of the two orders it may test the pair in, and the order follows the UUIDs: the same copper
+  is clean in one file and a short in the next. So the check waives nothing. Instead a track
+  ends on such a pad where it keeps its clearance to the other pads of the group
+  (`Board::tie_anchor`: the place nearest to the middle of the pad with that room; the reader
+  sets it as the place of the pin), and the pads of a group are no tight row for the pad exits.
 - Locked tracks and vias are obstacles of their net; their endpoints join the net's pin set, so a
   pre-routed lane counts as connected copper the router may attach to.
 - Unlocked tracks and vias are removed (or kept with `--keep-unlocked`).
