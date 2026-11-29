@@ -47,6 +47,8 @@ pub struct RouterConfig {
     /// and keeps the result only where no connection is lost ([`Router::rip_cut`]); without
     /// it, what lies near the straight line of the connection goes, whatever comes of it.
     pub ripup_cut: bool,
+    /// Count the tracks across the second diagonal of two triangles ([`Router::flip_cut`]).
+    pub cuts: bool,
     /// Rounds of the negotiation phase before the rip-up passes (0 = off), see
     /// [`Router::negotiate`].
     pub negotiate: usize,
@@ -127,6 +129,7 @@ impl Default for RouterConfig {
             seed: 0,
             ripup_passes: knobs::RIPUP.num::<f64>() as usize,
             ripup_cut: knobs::RIPUP_CUT.on(),
+            cuts: knobs::CUTS.on(),
             negotiate: 0,
             sites_per_tri: 3,
             margin: knobs::SEARCH_MARGIN.num(),
@@ -327,6 +330,18 @@ pub struct Router<'a> {
     pub board: &'a Board,
     pub sub: Substrate,
     pub cfg: RouterConfig,
+    /// For the bound of [`Router::flip_tight`]: the largest clearance of a custom rule between
+    /// two tracks and between a track and another item, and per layer and vertex of the first
+    /// mesh the largest clearance the fixed copper at it asks.
+    cut_pair: f64,
+    cut_item: f64,
+    vert_clear: Vec<Vec<f64>>,
+    /// Per layer and vertex of the mesh the router started from: fixed copper lies at it (a
+    /// corner of a pad, of the outline, of a keep-out). Vertices that come later are vias.
+    fixed_vert: Vec<Vec<bool>>,
+    /// Per layer and edge: the length of the second diagonal where its place in the mesh lets
+    /// it count ([`Router::flip_ends`] without the vias), infinite elsewhere.
+    flip_len: Vec<Vec<[f64; 3]>>,
     /// [layer][edge] -> segment ids ordered from edges[e][0] to edges[e][1]
     pub cross: Vec<Vec<Vec<u32>>>,
     /// [layer][triangle] -> chords
@@ -609,6 +624,28 @@ pub struct Item {
     pub span: (f64, f64),
 }
 
+/// A second diagonal with what crosses it, see [`Router::flip_cut`].
+pub(crate) struct FlipCut {
+    pub(crate) len: f64,
+    pub(crate) items: Vec<Item>,
+    /// The laid tracks among the items.
+    pub(crate) segs: Vec<u32>,
+    pub(crate) ends: [u32; 2],
+}
+
+/// What a track that is not laid yet is to a second diagonal ([`Router::flip_cut`]).
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum FlipRole {
+    /// It cuts off the corner of the apex in triangle `tri`; `key` is its place among the
+    /// chords there (the kind of chord, then the place on an edge counted from the apex).
+    Corner { tri: u32, key: (u8, f64) },
+    /// The same for a chord between the two edges of the apex, by its place among the chords
+    /// of that kind there: so many of them lie nearer to the apex.
+    CornerAt { tri: u32, rank: usize },
+    /// It goes through the edge at `slot` and passes the apexes on these sides.
+    Through { slot: usize, sides: [u8; 2] },
+}
+
 /// No limit for [`Item::span`].
 pub const ANYWHERE: (f64, f64) = (f64::NEG_INFINITY, f64::INFINITY);
 
@@ -739,10 +776,52 @@ impl<'a> Router<'a> {
             HashMap::new()
         };
         let (pin_group, plane_groups, pour_pin) = Self::pin_groups(board, sub);
+        let most = |it: &mut dyn Iterator<Item = f64>| it.fold(0.0, f64::max);
+        let cut_pair = most(&mut board.pair_clearance.values().copied());
+        let cut_item = most(&mut board.item_clearance.values().copied());
+        let hole = most(&mut board.net_hole_clearance.values().copied()).max(board.rules.hole_clearance);
+        // the largest clearance anything asks of the fixed copper at a vertex
+        let vert_clear = sub
+            .m
+            .iter()
+            .map(|m| {
+                m.vert_tris
+                    .iter()
+                    .map(|ts| {
+                        most(&mut ts.iter().map(|&t| match m.status[t as usize] {
+                            NONE => 0.0,
+                            OUTSIDE => board.rules.edge_clearance,
+                            o => {
+                                let o = &board.obstacles[o as usize];
+                                match o.kind {
+                                    ObstacleKind::Keepout { .. } => crate::board::KEEPOUT_GAP,
+                                    ObstacleKind::Hole => hole.max(o.clearance),
+                                    _ => o.clearance,
+                                }
+                            }
+                        }))
+                    })
+                    .collect()
+            })
+            .collect();
         let mut r = Router {
             board,
             sub: sub.clone(),
             cfg,
+            cut_pair,
+            cut_item,
+            vert_clear,
+            fixed_vert: sub
+                .m
+                .iter()
+                .map(|m| {
+                    m.vert_tris
+                        .iter()
+                        .map(|ts| ts.iter().any(|&t| m.status[t as usize] != NONE))
+                        .collect()
+                })
+                .collect(),
+            flip_len: Vec::new(),
             cross: sub.m.iter().map(|m| vec![Vec::new(); m.edges.len()]).collect(),
             chords: sub.m.iter().map(|m| vec![Vec::new(); m.tris.len()]).collect(),
             segs: Vec::new(),
@@ -780,6 +859,9 @@ impl<'a> Router<'a> {
             disc_planar: true,
             extra_discs: HashMap::new(),
         };
+        r.flip_len = (0..r.sub.m.len())
+            .map(|li| (0..r.m(li).edges.len() as u32).map(|e| r.flip_span(li, e)).collect())
+            .collect();
         if !board.soft.chains.is_empty() {
             r.import_soft();
         }
@@ -2281,6 +2363,12 @@ impl<'a> Router<'a> {
             self.cross[li].resize(ne, Vec::new());
             let nt = self.m(li).tris.len();
             self.chords[li].resize(nt, Vec::new());
+            // the second diagonals at the old edges and the new ones
+            let known = self.flip_len[li].len();
+            self.flip_len[li].resize(ne, [f64::INFINITY, 0.0, 0.0]);
+            for e in old_edges.into_iter().chain(known as u32..ne as u32) {
+                self.flip_len[li][e as usize] = self.flip_span(li, e);
+            }
             let mut on_edge: FastMap<u32, Vec<(f64, u32)>> = FastMap::default();
             for (ch, hits, start_pt) in old {
                 let m = &self.sub.m[li];
@@ -2796,10 +2884,21 @@ impl<'a> Router<'a> {
             }
             let free = m.status[t as usize] == NONE;
             let e = m.tri_edges[t as usize][k as usize];
+            // the chord of this track in the triangle before t, for the cut between the apexes
+            let before = match (chord_from, node.kind, node.parent) {
+                (Some((CPos::Edge(_), _)), NK::Tri { .. }, up) if up != u32::MAX => match nodes[up as usize].kind {
+                    NK::Tri {
+                        t: tp, li: lp, entry, ..
+                    } if lp as usize == lu => Some((tp, entry)),
+                    _ => None,
+                },
+                _ => None,
+            };
             // a pad with exits is left and reached at an exit
             if !m.exit_edges.is_empty() && m.exit_edges.get(&e) == Some(&NONE) {
                 return;
             }
+            let cuts = free && self.cfg.cuts;
             let k2 = m.local_edge(t2, e) as u8;
             let from_pour = !free && self.tri_pour(lu, t).is_some();
             if !free && s2 != NONE {
@@ -2960,6 +3059,7 @@ impl<'a> Router<'a> {
             // in a negotiation only the cheapest slot with a conflict counts: the search would
             // lose itself in the many ways through a bundle
             let mut cheapest: Option<(f64, usize, f64, f64)> = None;
+            let mut cut_over: [Option<f64>; 2] = [None, None];
             for j in 0..=n {
                 let mut price = price;
                 let mut conflict = false;
@@ -3009,6 +3109,24 @@ impl<'a> Router<'a> {
                     }
                     (None, None) => continue,
                 };
+                // the second diagonals this chord crosses, counted like the edge
+                if cuts {
+                    let over = match chord_from {
+                        Some((CPos::Vertex(i), _)) => self.flip_overflow_from_vertex(lu, t, i, k, j, &item),
+                        Some((CPos::Edge(ke), Some(js))) => {
+                            // the same for every slot, but for the width the track has here
+                            let wide_now = item.w == full_w;
+                            *cut_over[wide_now as usize]
+                                .get_or_insert_with(|| self.flip_overflow_from_edge(lu, t, ke, js, k, before, &item))
+                        }
+                        _ => 0.0,
+                    };
+                    if over > OVER_TOL {
+                        let Some(s) = soft else { continue };
+                        price += s.crossing + s.overflow * over;
+                        conflict = true;
+                    }
+                }
                 if let Some(p) = prices {
                     let room = p.reserve * (n + 2) as f64;
                     if hi - lo < room {
@@ -4713,6 +4831,24 @@ impl<'a> Router<'a> {
                     h[li][e] += history * over.max(0.1);
                 }
             }
+            // the second diagonals count like the edges, for the tracks across them
+            for e in 0..if self.cfg.cuts { self.cross[li].len() } else { 0 } {
+                let Some(cut) = self.flip_cut(li, e as u32, None) else {
+                    continue;
+                };
+                let over = self.cut_overflow(li, &cut);
+                if over <= OVER_TOL {
+                    continue;
+                }
+                edges += 1;
+                for &s in &cut.segs {
+                    per_conn[self.segs[s as usize].as_ref().unwrap().conn as usize] += 1;
+                }
+                if let Some(h) = &mut hist {
+                    h[li].resize(self.cross[li].len(), 0.0);
+                    h[li][e] += history * over.max(0.1);
+                }
+            }
             for t in 0..self.chords[li].len() {
                 for (a, b) in self.tri_crossings(li, t as u32) {
                     crossings += 1;
@@ -4760,6 +4896,7 @@ impl<'a> Router<'a> {
             let s = self.segs[sid as usize].as_ref().unwrap();
             let li = s.li as usize;
             s.crossings.iter().any(|c| self.edge_overflow(li, c.e) > OVER_TOL)
+                || (self.cfg.cuts && self.seg_on_full_cut(sid))
                 || s.chord_tris
                     .iter()
                     .any(|&t| self.tri_crossings(li, t).iter().any(|&(a, b)| a == ci || b == ci))
@@ -5240,6 +5377,419 @@ impl<'a> Router<'a> {
             .collect()
     }
 
+    /// The tracks across the second diagonal of the two triangles at edge e: the straight cut
+    /// from the apex of one to the apex of the other.
+    ///
+    /// The triangulation holds one diagonal of every quadrilateral as an edge, and the capacity
+    /// of an edge is tested. The tracks pass the other diagonal as well, and it is a cut like
+    /// any edge: where the four corners lie nearly on a circle it is as short. So a search that
+    /// only counts on edges lets two tracks through a gap between two pads that has room for one,
+    /// and no geometry mends that.
+    ///
+    /// Across the cut go the chords that cut off the corner of an apex in its triangle, and the
+    /// tracks through e that pass the two apexes on different sides. `add` is a track that is
+    /// not laid yet. Returns the length of the cut, its items in their order from the first
+    /// apex, and the two apexes. None where the cut is no wall to wall passage that the
+    /// geometry has to keep as it is:
+    /// - the quadrilateral is not convex, or a triangle is not free;
+    /// - an apex is no fixed copper (a point in free room), or carries a via: a via gives way in
+    ///   the relaxation, and the tracks around it are the stack of the via;
+    /// - a track ends at an apex, or the track next to an apex is of its net: such a track may
+    ///   lie on its own copper.
+    pub(crate) fn flip_cut(&self, li: usize, e: u32, add: Option<(FlipRole, Item)>) -> Option<FlipCut> {
+        let m = self.m(li);
+        let len = self.flip_len[li][e as usize][0];
+        let [ta, tb] = m.edge_tris[e as usize];
+        if !self.flip_tight(li, e, add.as_ref().map(|x| &x.1)) {
+            return None;
+        }
+        let [p, q] = self.flip_ends(li, e)?;
+        let [u, _] = m.edges[e as usize];
+        let segs = std::cell::RefCell::new(Vec::new());
+        // the chords that cut off the corner of an apex, nearest to it first: those between the
+        // two edges of the apex, then one from the far vertex to an edge of the apex
+        let corner = |t: u32, a: u32| -> Option<Vec<((u8, f64), Item)>> {
+            let ke = m.local_edge(t, e) as u8;
+            let tv = m.tris[t as usize];
+            let mut out: Vec<((u8, f64), Item)> = Vec::new();
+            for ch in &self.chords[li][t as usize] {
+                let ends = [ch.a, ch.b];
+                if ends.contains(&CPos::Edge(ke)) {
+                    continue;
+                }
+                if ends
+                    .iter()
+                    .any(|&c| matches!(c, CPos::Vertex(i) if tv[i as usize] == a))
+                {
+                    return None;
+                }
+                let edge = |c: CPos| match c {
+                    CPos::Edge(k) => Some(m.tri_edges[t as usize][k as usize]),
+                    CPos::Vertex(_) => None,
+                };
+                let key = match (edge(ch.a), edge(ch.b)) {
+                    (Some(x), Some(y)) => {
+                        // counted on the edge from the apex to the first end of e
+                        let ek = if m.edges[x as usize].contains(&u) { x } else { y };
+                        (0, self.place_from(li, ek, a, ch.seg))
+                    }
+                    (Some(x), None) | (None, Some(x)) => (1, self.place_from(li, x, a, ch.seg)),
+                    (None, None) => continue,
+                };
+                segs.borrow_mut().push(ch.seg);
+                out.push((key, self.item_of(ch.seg)));
+            }
+            Some(out)
+        };
+        let (mut near, mut far) = (corner(ta, p)?, corner(tb, q)?);
+        let mut through: Vec<(f64, Item)> = Vec::new();
+        for (i, it) in self.items_on(li, e).into_iter().enumerate() {
+            if it.sides[0] == 2 || it.sides[1] == 2 {
+                return None;
+            }
+            if it.sides[0] != it.sides[1] {
+                segs.borrow_mut().push(self.cross[li][e as usize][i]);
+                through.push((i as f64, it));
+            }
+        }
+        match add {
+            Some((FlipRole::Corner { tri, key }, it)) if tri == ta => near.push((key, it)),
+            Some((FlipRole::Corner { key, .. }, it)) => far.push((key, it)),
+            Some((FlipRole::Through { slot, sides }, mut it)) => {
+                it.sides = sides;
+                through.push((slot as f64 - 0.5, it));
+            }
+            Some((FlipRole::CornerAt { .. }, _)) | None => {}
+        }
+        let by_key = |a: &((u8, f64), Item), b: &((u8, f64), Item)| a.0.0.cmp(&b.0.0).then(a.0.1.total_cmp(&b.0.1));
+        near.sort_by(by_key);
+        far.sort_by(by_key);
+        if let Some((FlipRole::CornerAt { tri, rank }, it)) = add {
+            let list = if tri == ta { &mut near } else { &mut far };
+            list.insert(rank.min(list.len()), ((0, 0.0), it));
+        }
+        through.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut items: Vec<Item> = near.into_iter().map(|x| x.1).collect();
+        // towards u in the first triangle: the track nearest to the apex is the last on e
+        match through.first().map(|x| x.1.sides[0]) {
+            Some(0) => items.extend(through.into_iter().rev().map(|x| x.1)),
+            _ => items.extend(through.into_iter().map(|x| x.1)),
+        }
+        items.extend(far.into_iter().rev().map(|x| x.1));
+        let own = |x: u32, it: &Item| self.vertex_need(li, x, it) <= 0.0;
+        if items.first().is_some_and(|it| own(p, it)) || items.last().is_some_and(|it| own(q, it)) {
+            return None;
+        }
+        for it in &mut items {
+            it.sides = [2, 2];
+            it.span = ANYWHERE;
+        }
+        Some(FlipCut {
+            len,
+            items,
+            segs: segs.into_inner(),
+            ends: [p, q],
+        })
+    }
+
+    /// The two apexes of the triangles at edge e where the cut between them counts
+    /// ([`Router::flip_cut`]): both triangles free, the quadrilateral convex, and fixed copper
+    /// without a via at both apexes. The apex of `edge_tris[e][0]` first.
+    fn flip_ends(&self, li: usize, e: u32) -> Option<[u32; 2]> {
+        if self.flip_len[li][e as usize][0] == f64::INFINITY {
+            return None;
+        }
+        let [p, q] = self.flip_apexes(li, e)?;
+        (self.via_at(li, p).is_none() && self.via_at(li, q).is_none()).then_some([p, q])
+    }
+
+    /// Can the second diagonal at e be too short for its tracks, with `add` as one more? A
+    /// bound that costs little: every item is a chord of one of the two triangles, and they
+    /// need no more than their widths, between them the largest clearance of one of them, and
+    /// at each end the larger of that and what the copper there asks.
+    fn flip_tight(&self, li: usize, e: u32, add: Option<&Item>) -> bool {
+        let [len, at_p, at_q] = self.flip_len[li][e as usize];
+        if len == f64::INFINITY {
+            return false;
+        }
+        let [ta, tb] = self.m(li).edge_tris[e as usize];
+        let (ca, cb) = (&self.chords[li][ta as usize], &self.chords[li][tb as usize]);
+        let n = ca.len() + cb.len() + add.is_some() as usize;
+        if n == 0 {
+            return false;
+        }
+        let (mut wide, mut clear) = add.map_or((0.0, 0.0), |it| (it.w, it.c));
+        for ch in ca.iter().chain(cb) {
+            let s = self.segs[ch.seg as usize].as_ref().unwrap();
+            wide += s.width;
+            clear = clear.max(s.clearance);
+        }
+        let end = |at: f64| at.max(clear).max(self.cut_item) + self.cfg.margin;
+        len < wide + (n - 1) as f64 * clear.max(self.cut_pair) + end(at_p) + end(at_q)
+    }
+
+    /// The length of the second diagonal at e where the mesh lets it count (infinite
+    /// elsewhere), and the largest clearance the copper at its two ends asks.
+    fn flip_span(&self, li: usize, e: u32) -> [f64; 3] {
+        let m = self.m(li);
+        let at = |v: u32| self.vert_clear[li].get(v as usize).copied().unwrap_or(0.0);
+        self.flip_apexes(li, e).map_or([f64::INFINITY, 0.0, 0.0], |[p, q]| {
+            [m.verts[p as usize].dist(m.verts[q as usize]), at(p), at(q)]
+        })
+    }
+
+    /// [`Router::flip_ends`] by the mesh alone, without a look at the vias.
+    fn flip_apexes(&self, li: usize, e: u32) -> Option<[u32; 2]> {
+        let m = self.m(li);
+        let [ta, tb] = m.edge_tris[e as usize];
+        if ta == NONE || tb == NONE || m.status[ta as usize] != NONE || m.status[tb as usize] != NONE {
+            return None;
+        }
+        let [u, v] = m.edges[e as usize];
+        let apex = |t: u32| m.tris[t as usize].into_iter().find(|&x| x != u && x != v);
+        let (p, q) = (apex(ta)?, apex(tb)?);
+        let fixed = |x: u32| self.fixed_vert[li].get(x as usize).copied().unwrap_or(false);
+        if !fixed(p) || !fixed(q) {
+            return None;
+        }
+        let (pp, pq) = (m.verts[p as usize], m.verts[q as usize]);
+        // convex: the cut passes between u and v
+        if crate::geom::orient(pp, pq, m.verts[u as usize]) * crate::geom::orient(pp, pq, m.verts[v as usize]) >= 0.0 {
+            return None;
+        }
+        Some([p, q])
+    }
+
+    /// The place of the crossing of `seg` on edge ek, counted from the end of ek at vertex a.
+    fn place_from(&self, li: usize, ek: u32, a: u32, seg: u32) -> f64 {
+        let list = &self.cross[li][ek as usize];
+        let at = list.iter().position(|&s| s == seg).unwrap_or(0);
+        if self.m(li).edges[ek as usize][0] == a {
+            at as f64
+        } else {
+            (list.len() - 1 - at) as f64
+        }
+    }
+
+    /// By how many mm the tracks across the second diagonal at e overflow it, with `add` as one
+    /// more ([`Router::flip_cut`]); 0 where they fit or the cut does not count.
+    pub(crate) fn flip_overflow(&self, li: usize, e: u32, add: Option<(FlipRole, Item)>) -> f64 {
+        self.flip_cut(li, e, add).map_or(0.0, |cut| self.cut_overflow(li, &cut))
+    }
+
+    /// By how many mm the items of a cut overflow it.
+    fn cut_overflow(&self, li: usize, cut: &FlipCut) -> f64 {
+        let [p, q] = cut.ends;
+        let margin = self.cfg.margin;
+        let n = cut.items.len();
+        // the least place of each item from the first apex, then each against the far end
+        let mut lo = vec![0.0; n];
+        for i in 0..n {
+            lo[i] = self.vertex_need(li, p, &cut.items[i]) + margin;
+            if i > 0 {
+                lo[i] = lo[i].max(lo[i - 1] + Self::gap(self.board, &cut.items[i - 1], &cut.items[i]));
+            }
+        }
+        let (mut over, mut hi): (f64, f64) = (0.0, cut.len);
+        for i in (0..n).rev() {
+            let mut y = cut.len - (self.vertex_need(li, q, &cut.items[i]) + margin);
+            if i + 1 < n {
+                y = y.min(hi - Self::gap(self.board, &cut.items[i], &cut.items[i + 1]));
+            }
+            hi = y;
+            over = over.max(lo[i] - hi);
+        }
+        over
+    }
+
+    /// By how many mm a second diagonal overflows once a new chord lies in free triangle t,
+    /// from slot js of local edge ke to local edge k: the same for every slot of k. `before` is
+    /// the chord of the same track in the triangle it came from: that triangle and the local
+    /// edge by which the track entered it. The chord cuts off a corner of t, and with the chord
+    /// before it the track may pass between the two apexes at the edge it came through.
+    #[allow(clippy::too_many_arguments)]
+    fn flip_overflow_from_edge(
+        &self,
+        li: usize,
+        t: u32,
+        ke: u8,
+        js: usize,
+        k: u8,
+        before: Option<(u32, u8)>,
+        item: &Item,
+    ) -> f64 {
+        let m = self.m(li);
+        if ke == k {
+            return 0.0;
+        }
+        let tv = m.tris[t as usize];
+        let te = m.tri_edges[t as usize];
+        let (e_in, e) = (te[ke as usize], te[k as usize]);
+        let mut over: f64 = 0.0;
+        // the corner between the two edges, against the apex beyond the third edge
+        let d = te[(3 - ke - k) as usize];
+        if self.flip_tight(li, d, Some(item)) && self.flip_ends(li, d).is_some() {
+            let c = tv.into_iter().find(|x| !m.edges[d as usize].contains(x)).unwrap();
+            // counted from the corner: the chords of this kind that lie nearer to it
+            let n = self.cross[li][e_in as usize].len() as f64;
+            let place = if m.edges[e_in as usize][0] == c {
+                js as f64 - 0.5
+            } else {
+                n - js as f64 - 0.5
+            };
+            let rank = self.chords[li][t as usize]
+                .iter()
+                .filter(|ch| {
+                    let ends = [ch.a, ch.b];
+                    ends.contains(&CPos::Edge(ke))
+                        && ends.contains(&CPos::Edge(k))
+                        && self.place_from(li, e_in, c, ch.seg) < place
+                })
+                .count();
+            over = over.max(self.flip_overflow(li, d, Some((FlipRole::CornerAt { tri: t, rank }, *item))));
+        }
+        // through the edge it came by, between the two apexes there
+        if let Some((tp, kp)) = before
+            && kp < 3
+            && m.other_tri(e_in, t) == tp
+            && self.flip_tight(li, e_in, Some(item))
+            && self.flip_ends(li, e_in).is_some()
+        {
+            let ep = m.tri_edges[tp as usize][kp as usize];
+            let [u, v] = m.edges[e_in as usize];
+            let side = |other: u32| {
+                if m.edges[other as usize].contains(&u) {
+                    0
+                } else if m.edges[other as usize].contains(&v) {
+                    1
+                } else {
+                    2
+                }
+            };
+            let (sp, st) = (side(ep), side(e));
+            if ep != e_in && sp < 2 && st < 2 && sp != st {
+                let sides = if m.edge_tris[e_in as usize][0] == tp {
+                    [sp, st]
+                } else {
+                    [st, sp]
+                };
+                over = over.max(self.flip_overflow(li, e_in, Some((FlipRole::Through { slot: js, sides }, *item))));
+            }
+        }
+        over
+    }
+
+    /// The same for a chord from local vertex i of t to slot j of the edge across, local edge
+    /// k: it cuts off both other corners of t.
+    fn flip_overflow_from_vertex(&self, li: usize, t: u32, i: u8, k: u8, j: usize, item: &Item) -> f64 {
+        let m = self.m(li);
+        let tv = m.tris[t as usize];
+        let te = m.tri_edges[t as usize];
+        let e = te[k as usize];
+        if m.edges[e as usize].contains(&tv[i as usize]) {
+            return 0.0;
+        }
+        let n = self.cross[li][e as usize].len() as f64;
+        let mut over: f64 = 0.0;
+        for kd in (0..3u8).filter(|&kd| kd != k) {
+            let d = te[kd as usize];
+            if !self.flip_tight(li, d, Some(item)) || self.flip_ends(li, d).is_none() {
+                continue;
+            }
+            let c = tv.into_iter().find(|x| !m.edges[d as usize].contains(x)).unwrap();
+            let place = if m.edges[e as usize][0] == c {
+                j as f64 - 0.5
+            } else {
+                n - j as f64 - 0.5
+            };
+            let role = FlipRole::Corner {
+                tri: t,
+                key: (1, place),
+            };
+            over = over.max(self.flip_overflow(li, d, Some((role, *item))));
+        }
+        over
+    }
+
+    /// Is this laid track part of a second diagonal that overflows? It can be where it goes
+    /// through an edge, and where it cuts off a corner between two edges it crosses one after
+    /// the other: there the cut lies at the third edge of that triangle.
+    fn seg_on_full_cut(&self, sid: u32) -> bool {
+        let s = self.segs[sid as usize].as_ref().unwrap();
+        let li = s.li as usize;
+        let m = self.m(li);
+        let full = |e: u32| {
+            self.flip_cut(li, e, None)
+                .is_some_and(|cut| cut.segs.contains(&sid) && self.cut_overflow(li, &cut) > OVER_TOL)
+        };
+        s.crossings.iter().enumerate().any(|(i, c)| {
+            if full(c.e) {
+                return true;
+            }
+            let Some(next) = s.crossings.get(i + 1) else {
+                return false;
+            };
+            m.edge_tris[c.e as usize]
+                .into_iter()
+                .filter(|&t| t != NONE && m.tri_edges[t as usize].contains(&next.e))
+                .any(|t| {
+                    m.tri_edges[t as usize]
+                        .into_iter()
+                        .any(|d| d != c.e && d != next.e && full(d))
+                })
+        })
+    }
+
+    /// Measurement: every cut of [`Router::flip_cut`] that its tracks overflow: layer, middle,
+    /// overflow and length in mm, the nets across it, and whether an end of the cut is copper
+    /// of one of those nets (its need there is none).
+    pub fn flip_cuts_over(&self) -> Vec<(usize, Point, f64, f64, Vec<NetId>, bool)> {
+        let mut out = Vec::new();
+        for li in 0..self.nl() {
+            let m = self.m(li);
+            for e in 0..m.edges.len() as u32 {
+                let over = self.flip_overflow(li, e, None);
+                if over <= OVER_TOL {
+                    continue;
+                }
+                let cut = self.flip_cut(li, e, None).unwrap();
+                let [p, q] = cut.ends;
+                let mid = (m.verts[p as usize] + m.verts[q as usize]) * 0.5;
+                out.push((
+                    li,
+                    mid,
+                    over,
+                    cut.len,
+                    cut.items.iter().map(|it| it.net).collect(),
+                    false,
+                ));
+            }
+        }
+        out
+    }
+
+    /// Measurement: the mesh edges over capacity, as [`Router::flip_cuts_over`] gives the cuts.
+    pub fn edges_over(&self) -> Vec<(usize, Point, f64, f64, Vec<NetId>, bool)> {
+        let mut out = Vec::new();
+        for li in 0..self.nl() {
+            let m = self.m(li);
+            for e in 0..m.edges.len() as u32 {
+                if self.cross[li][e as usize].is_empty() {
+                    continue;
+                }
+                let over = self.edge_overflow(li, e);
+                if over <= OVER_TOL {
+                    continue;
+                }
+                let [u, v] = m.edges[e as usize];
+                let mid = (m.verts[u as usize] + m.verts[v as usize]) * 0.5;
+                let nets = self.items_on(li, e).iter().map(|it| it.net).collect();
+                out.push((li, mid, over, m.edge_len(e), nets, false));
+            }
+        }
+        out
+    }
+
     /// Consistency checks of the topological state (debugging aid).
     pub fn validate(&self) -> Vec<String> {
         let mut out = Vec::new();
@@ -5252,6 +5802,20 @@ impl<'a> Router<'a> {
                 let items = self.items_on(li, e as u32);
                 if self.pack(li, e as u32, &items, None).is_none() {
                     over += 1;
+                    let m = self.m(li);
+                    let [u, v] = m.edges[e];
+                    let mid = (m.verts[u as usize] + m.verts[v as usize]) * 0.5;
+                    let nets: Vec<&str> = items
+                        .iter()
+                        .map(|it| self.board.nets[it.net as usize].name.as_str())
+                        .collect();
+                    out.push(format!(
+                        "over capacity by {:.1} um: layer {li} at {:.3},{:.3}, edge of {:.3} mm, {nets:?}",
+                        self.edge_overflow(li, e as u32) * 1e3,
+                        mid.x,
+                        mid.y,
+                        m.edge_len(e as u32)
+                    ));
                 }
                 for &s in list {
                     let seg = self.segs[s as usize].as_ref();
@@ -5974,6 +6538,93 @@ pub(crate) mod tests {
             b.pins.push(p);
         }
         b
+    }
+
+    /// A corner of the Tigard board: a track from C11 down to U3.12 and one from U3.14 up to a
+    /// pad at the left both want to pass between the corner of FB2 and the end of U3.15, which
+    /// are 0.98 mm apart. Two tracks of 0.2 mm with three clearances of 0.2 mm need 1.0 mm.
+    fn gap_board() -> Board {
+        let mut b = crate::topo::tests::two_pad_board();
+        b.obstacles.clear();
+        b.pins.clear();
+        b.nets.clear();
+        let pads = [
+            ("FB2.2", "VPLL", 4.0, 4.9, 0.59, 0.64),
+            ("C11.1", "VREG", 4.0, 5.9, 0.59, 0.64),
+            ("U3.12", "VREG", 5.55, 4.15, 0.8, 0.25),
+            ("U3.13", "GND", 5.55, 4.65, 0.8, 0.25),
+            ("U3.14", "R7", 5.55, 5.15, 0.8, 0.25),
+            ("U3.15", "GND2", 5.55, 5.65, 0.8, 0.25),
+            ("U3.16", "AD0", 5.55, 6.15, 0.8, 0.25),
+            ("R7.2", "R7", 4.0, 6.9, 0.59, 0.64),
+        ];
+        for (i, (name, net, x, y, w, h)) in pads.into_iter().enumerate() {
+            let n = match b.nets.iter().position(|n| n.name == net) {
+                Some(n) => n,
+                None => {
+                    b.nets.push(Net {
+                        name: net.into(),
+                        class: 0,
+                        pins: Vec::new(),
+                        planes: LayerSet::default(),
+                        priority: 0,
+                    });
+                    b.nets.len() - 1
+                }
+            };
+            b.nets[n].pins.push(i);
+            b.obstacles.push(Obstacle {
+                shape: Shape::Polygon(crate::geom::roundrect_polygon(pt(x, y), w, h, 0.06, 0.0, 0.005)),
+                layers: LayerSet::single(0),
+                net: Some(n as NetId),
+                kind: ObstacleKind::Pad,
+                hole: None,
+                clearance: 0.2,
+                pin: Some(i),
+                locked: true,
+            });
+            b.pins.push(Pin {
+                name: name.into(),
+                footprint: name.split('.').next().unwrap().into(),
+                net: n as NetId,
+                pos: pt(x, y),
+                layers: LayerSet::single(0),
+                obstacles: vec![i],
+                size: (w, h),
+            });
+        }
+        b
+    }
+
+    /// The search counts the tracks across the second diagonal of two triangles: the mesh has
+    /// no edge from the corner of FB2 to the end of U3.15, and without the count both tracks
+    /// go through there.
+    #[test]
+    fn two_tracks_do_not_take_a_gap_between_two_pads_that_has_room_for_one() {
+        let b = gap_board();
+        let sub = Substrate::build(&b, &SubstrateConfig::default());
+        let route = |cuts: bool| {
+            let mut r = Router::new(
+                &b,
+                &sub,
+                RouterConfig {
+                    cuts,
+                    ..Default::default()
+                },
+            );
+            r.plan();
+            assert_eq!(r.run(), 2);
+            r
+        };
+        let over = route(false).flip_cuts_over();
+        assert_eq!(over.len(), 1, "the board is to show the fault: {over:?}");
+        assert!(over[0].2 > 0.02 && over[0].4.len() == 2, "{over:?}");
+        let r = route(true);
+        assert!(r.flip_cuts_over().is_empty());
+        let mut geo = r.geometry();
+        crate::relax::relax(&b, &sub, &mut geo, &Default::default());
+        let v = crate::check::check(&b, &geo);
+        assert!(v.is_empty(), "{v:?}");
     }
 
     /// Net A from pad to pad on F.Cu, and a solder mask opening across the board between them.

@@ -336,6 +336,8 @@ knobs! {
         "Pairs the search pulled together close up to their gap at the end (`pairs::zip`).";
     GOAL_CHECK = "GB_GOAL_CHECK", Switch, NotZero, "on",
         "A search asks early whether its goal is shut in. The results are the same without, only slower.";
+    CUTS = "GB_CUTS", Switch, NotZero, "on",
+        "The search counts the tracks across the second diagonal of two triangles as it counts them on an edge, where both ends of that cut are fixed copper: two tracks do not go through a gap between two pads that has room for one.";
     BANDIT = "GB_BANDIT", Switch, NotZero, "on",
         "Open end, combination A: the via price of a move is drawn by what has won on this board (Thompson sampling).";
     AIM_COST = "GB_AIM_COST", Switch, Num, "0.25",

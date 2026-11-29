@@ -173,6 +173,12 @@ the environment that belong to the pipeline are read there (`GB_SHIFT`, `GB_NO_T
   (`Mesh::opening`). A pad's own opening is simply its clearance.
 - `Pin`: a pad that a net must connect, with its position, layers and the polygon.
 - `Net`: name, net class, pins, priority. Net class gives width, clearance, via size.
+- Net ties: a footprint may name groups of pads that are one piece of copper although their
+  nets differ (KiCad's `net_tie_pad_groups`; a Kelvin shunt with sense pads inside its power
+  pads). `Board::tied` holds the group of each such pin. A track that lies on its own pad of a
+  group may come close to the other pads of the group there: the clearance check waives what
+  KiCad waives (the place of the finding lies within the pad of the track's net), and the pads
+  of a group are no tight row for the pad exits.
 - Locked tracks and vias are obstacles of their net; their endpoints join the net's pin set, so a
   pre-routed lane counts as connected copper the router may attach to.
 - Unlocked tracks and vias are removed (or kept with `--keep-unlocked`).
@@ -196,6 +202,16 @@ into ghost points on the other, and capacities went wrong).
   for obstacle sides leaving the vertex at a sharp angle.
 - Apex constraints: an obstacle or via at the vertex opposite an edge blocks the middle of the
   edge; each crossing knows on which side of that apex it passes.
+- The second diagonal: a triangulation holds one diagonal of every quadrilateral, and the room
+  between the two apexes across an edge is tested nowhere although it is as real a passage as
+  the edge. Where both apexes are fixed copper and the quadrilateral is convex, the tracks that
+  pass between them (through the edge on different sides of the two apexes, or around the
+  corner of one of them) are counted against the length of that diagonal like the tracks of an
+  edge (`Router::flip_cut`). The search refuses a way that overfills such a cut, a negotiating
+  search prices it, and the conflict count of the negotiation sees it. A via at an apex takes
+  the cut out: it gives way in the relaxation. A bound from the widths and clearances of the
+  tracks at hand (`Router::flip_tight`) keeps the test off the many cuts with room to spare.
+  `GB_CUTS=0` turns the test off.
 - Via sites: a 0.4 mm grid of candidate points, plus via-in-pad points for plane nets, plus the
   dog-bone points of every ball field (`patterns::grids`: the middle between four balls and half a
   pitch outside the outer ones). Placing a via splits the triangle that holds the site in every layer mesh; routes that already cross it
