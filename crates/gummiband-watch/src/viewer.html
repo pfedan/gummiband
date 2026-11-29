@@ -600,6 +600,50 @@ function parseAnswer(buf) {
   return { session: dv.getUint32(4, true), finished: dv.getUint32(8, true) !== 0, title, items };
 }
 
+// The feed of a recording as the crate packs it (`pack` there): zlib around `GBP1`, the length of
+// the rest, the count of numbers, the rest (the answer without the numbers of its frames) and
+// the four byte planes of the numbers. A number is the zigzag coded difference to its neighbour
+// of the same kind, in micrometres. Gives the answer as `parseAnswer` reads it.
+async function unpack(bytes) {
+  if (bytes.length >= 4 && bytes[0] === 0x47 && bytes[1] === 0x42 && bytes[2] === 0x57) return bytes.buffer;
+  if (typeof DecompressionStream === "undefined") throw new Error("this browser cannot unpack it (no DecompressionStream)");
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"));
+  const raw = new Uint8Array(await new Response(stream).arrayBuffer());
+  const dv = new DataView(raw.buffer);
+  if (dv.getUint32(0, true) !== 0x31504247) throw new Error("not a packed gummiband feed");
+  const restLen = dv.getUint32(4, true), count = dv.getUint32(8, true);
+  const rest = raw.subarray(12, 12 + restLen), planes = raw.subarray(12 + restLen);
+  const rv = new DataView(rest.buffer, rest.byteOffset, rest.byteLength);
+  const out = new Uint8Array(restLen + 4 * count), ov = new DataView(out.buffer), text = new TextDecoder();
+  let at = (16 + rv.getUint32(12, true) + 3) & ~3, to = at, next = 0;
+  out.set(rest.subarray(0, at));
+  while (at + 12 <= restLen) {
+    const kind = rv.getUint32(at, true), len = rv.getUint32(at + 8, true);
+    out.set(rest.subarray(at, at + 12), to); at += 12; to += 12;
+    if (kind !== 2) { out.set(rest.subarray(at, at + len), to); at += len; to += len; continue; }
+    const headLen = rv.getUint32(at, true);
+    out.set(rest.subarray(at, at + 4 + headLen), to);
+    const n = JSON.parse(text.decode(rest.subarray(at + 4, at + 4 + headLen))).n || {};
+    at += 4 + headLen; to += 4 + headLen;
+    const floats = (len - 4 - headLen) >> 2;
+    let runs = [[n.line_floats | 0, 2], [8 * (n.dots | 0), 8], [5 * (n.open | 0), 5], [3 * (n.explored | 0), 3], [2 * (n.spots | 0), 2]];
+    if (runs.reduce((sum, r) => sum + r[0], 0) !== floats) runs = [[floats, 1]];
+    const values = new Float64Array(floats);
+    let start = 0;
+    for (const [m, stride] of runs) {
+      for (let i = start; i < start + m; i++, next++) {
+        const z = (planes[next] | planes[count + next] << 8 | planes[2 * count + next] << 16 | planes[3 * count + next] << 24) >>> 0;
+        const d = z % 2 ? -(z + 1) / 2 : z / 2;
+        values[i] = d + (i >= start + stride ? values[i - stride] : 0);
+        ov.setFloat32(to + 4 * i, values[i] / 1000, true);
+      }
+      start += m;
+    }
+    to += 4 * floats;
+  }
+  return out.buffer;
+}
+
 function reset() {
   for (const s of scenes) {
     if (!s.mesh) continue;
@@ -932,10 +976,13 @@ function start() {
     recorded = true; live = false;
     const bin = atob(rec.textContent.trim()), bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    ingest(bytes.buffer);
-    go(0, false);
-    playing = frames.length > 1;
-    hud();
+    rec.textContent = "";
+    unpack(bytes).then((buf) => {
+      ingest(buf);
+      go(0, false);
+      playing = frames.length > 1;
+      hud();
+    }).catch((e) => { $("empty").textContent = "This recording cannot be read: " + e.message; });
   } else {
     poll();
   }

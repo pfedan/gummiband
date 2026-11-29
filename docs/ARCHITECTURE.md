@@ -1059,7 +1059,15 @@ A user can look over the shoulder of the router: `gummiband route --watch`, the 
   page and the feed over HTTP with nothing but the standard library: the page asks `/poll`
   for what it lacks, and the request waits until there is something (long polling, binary
   answers). `Feed::recording` is the page with the feed inside it, a file that replays the
-  route without a server.
+  route without a server. There the feed is packed (`pack`): the numbers of the frames are most
+  of it, and as 32 bit floats they hardly compress (zlib alone halves the file). So each is
+  rounded to a micrometre and written as the difference to its neighbour of the same kind (the
+  x before an x of a track, the same field of the via before), zigzag coded, with the four
+  bytes of all numbers in four planes of their own, and then zlib (`miniz_oxide`; the page
+  unpacks with the browser's `DecompressionStream`). Lichtschnitzel with `--drift`: 35.3 MB
+  became 7.4 MB, parts_xhard 5.5 MB became 1.3 MB. What is left is mostly the places the
+  search looked at in each step and the tracks of the whole views; frames that reuse the
+  tracks of the frame before would be the next step.
 - The viewer (`viewer.html`) draws with WebGL 2: every piece of track, pad and via is one
   instanced quad whose fragment shader cuts a line with round ends, so a board of a hundred
   thousand pieces is two draw calls. Copper is blended with `MAX`, so the joints of a track do
