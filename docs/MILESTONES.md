@@ -1314,3 +1314,15 @@ empty at R110 with either set of UUIDs for the sense tracks and with the two swa
 KiCad now runs where the cloud threads work as well (10.0.8 from the PPA
 `kicad/kicad-10.0-releases`; the environment allows `ppa.launchpadcontent.net`,
 `keyserver.ubuntu.com` and `api.launchpad.net`), so the DRC is at hand for every such look.
+
+**The `current` finding on Duo.** Two things lay one behind the other on /Power/VDC. The first:
+the via of a layer change that stands for three had been pushed by other copper to the rim of a
+pad of its net (R21.1), where its three vias have no room at any turn of their ring, so it
+stayed one via (0.18 mm of 0.69). The search keeps such a via off the pads of its net; the
+relaxation did not. Now a pad of its net is a wall for it there as well, and the layer change
+gets its three vias on all three seeds. The second is still there: next to the divider R23 the
+track narrows to its neck of 0.4 mm between a 0.2 mm signal track and a pad of R24, 30 um short
+of the room for its 0.75 mm. The rules of the board allow a neck in the courtyard of R23 (no load
+current there, and VDC is a pour in the finished board, which the benchmark strips), so KiCad
+has no finding; the own check counts the way between two wide pads. Open: let the thin track
+give way before a wide one narrows, or let the check take the neck at the pin of an exempt part.

@@ -1049,6 +1049,14 @@ pub fn relax_while(
     let edge_clr = board.rules.edge_clearance;
     let routing = board.routing_layers();
     let drills: Vec<f64> = geo.vias.iter().map(|v| v.drill).collect();
+    // A via that stands for the vias of a layer change of a current path stays out of the pads
+    // of its net, as the search set it (`Router::site_clear`): `set_clusters` puts its vias on
+    // a ring around it afterwards, and they do not go on a pad.
+    let off_own_pads: Vec<bool> = geo
+        .vias
+        .iter()
+        .map(|v| v.drill > 0.0 && !v.is_pair() && v.origin.is_none() && board.stands_for(v.net, v.diameter) > 1)
+        .collect();
     let pair_drills: Vec<f64> = geo
         .vias
         .iter()
@@ -1359,10 +1367,12 @@ pub fn relax_while(
                     if via_layer[vi].is_some_and(|l| !o.layers.has(l)) {
                         continue;
                     }
-                    if o.net == Some(vn) && o.kind != ObstacleKind::Hole {
+                    let own = o.net == Some(vn) && o.kind != ObstacleKind::Hole;
+                    if own && !(off_own_pads[vi] && o.kind == ObstacleKind::Pad) {
                         continue;
                     }
                     let need = match o.kind {
+                        _ if own => vclr + cr,
                         ObstacleKind::Keepout {
                             vias: no_vias, tracks, ..
                         } => {
@@ -4390,6 +4400,33 @@ mod tests {
             found.iter().all(|v| !v.what.contains("edge")),
             "the edge rule holds: {found:?}"
         );
+    }
+
+    /// The via of a layer change of a current path stands for three and has their room. Other
+    /// copper has pushed it to 0.05 mm from a pad of its net; the pad is a wall for it as for
+    /// the search, so it moves off until its three vias keep clear of the pad, and gets them.
+    #[test]
+    fn a_layer_change_of_several_vias_stays_off_a_pad_of_its_net() {
+        use crate::check::tests::{current_board, line, via};
+        let mut b = current_board();
+        let mut o = b.obstacles[0].clone();
+        o.shape = Shape::Circle { c: pt(5., 5.), r: 0.1 };
+        b.pins[0].obstacles.push(b.obstacles.len());
+        b.obstacles.push(o);
+        let room = b.cluster_radius(0, 3);
+        let at = pt(5., 5.1 + room + 0.05);
+        let mut v = via(5.);
+        v.at = at;
+        v.diameter = 2.0 * room;
+        let mut geo = Geometry {
+            tracks: vec![line((2., 5.), (at.x, at.y), 0), line((at.x, at.y), (8., 5.), 1)],
+            vias: vec![v],
+        };
+        let sub = Substrate::build(&b, &crate::topo::SubstrateConfig::default());
+        relax(&b, &sub, &mut geo, &RelaxConfig::default());
+        let gap = geo.vias[0].at.dist(pt(5., 5.)) - 0.1 - room;
+        assert!(gap >= 0.2 - 1e-6, "the room of the vias is {gap} from the pad");
+        assert_eq!(set_clusters(&b, &mut geo), 2);
     }
 
     /// A via between two tracks that each have a wall behind them, with 12 um more room than
