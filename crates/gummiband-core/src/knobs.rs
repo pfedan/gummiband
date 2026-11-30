@@ -468,6 +468,10 @@ knobs! {
         "The layer directions hold on the inner routing layers only (the first inner one horizontal, then in turn); the outer layers have none.";
     OUTER_COST = "GB_OUTER_COST", Experiment, Num, "0",
         "Extra price per mm of track on the two outer layers of a board with inner routing layers, so that they are for break-outs and short ways (0: off).";
+    FIELD_VIA = "GB_FIELD_VIA", Experiment, Num, "0",
+        "A via inside a ball field costs this many vias more for a net with no ball there from the third ring inwards: the two outer rings leave on their layer and keep the ways out of the field open (0: off).";
+    FLIP_VIAS = "GB_FLIP_VIAS", Experiment, Set, "off",
+        "The second diagonal of two triangles counts as a cut between two vias too, and between a via and fixed copper: the room between two vias next to each other, which no edge of the mesh spans.";
     DOG_VERTS = "GB_DOG_VERTS", Experiment, Set, "off",
         "The dog-bone places of a ball field are vertices of every mesh from the start, so that the room between two vias next to each other is an edge of the mesh.";
     SEARCH_MARGIN = "GB_SEARCH_MARGIN", Experiment, Num, "0.01",

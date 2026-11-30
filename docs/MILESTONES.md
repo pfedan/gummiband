@@ -1450,3 +1450,35 @@ Open on this board: 44 of the 64 open connections are supply nets that the origi
 through areas on In3; `--areas fill` leaves GND pads open (GND has planes and small local
 areas on the routed layers) and falls back to tracks. The search takes 28 minutes in draft
 instead of 2 once the vias are allowed.
+
+### Who walls the field in, and two more switches (experiments, off)
+
+What Glasgow loses with `GB_DOG_VERTS` (rules of the fab: via 0.35/0.2 mm, hole clearance
+0.25 mm, so no track of 0.15 mm passes between two vias 0.8 mm apart): balls of the third ring
+and deeper of U30. In the picture the balls of the two outer rings, which leave on their own
+layer, set vias between the balls, and those vias stand in a row in front of the inner ones.
+Without the vertices the same tracks passed between the vias as hole findings.
+
+- `GB_FIELD_VIA`: a via inside a field costs that many vias more for a net with no ball there
+  from the third ring inwards.
+- `GB_FLIP_VIAS`: the cut along the second diagonal of two triangles counts between two vias
+  and between a via and fixed copper too, anywhere on the board.
+
+Draft, seeds 1 to 3, open and findings summed (the two keep-out findings of the Glasgow
+boards are in every run):
+
+| | glasgow_fab | glasgow_loc | ulx3s_fab | bga_dense |
+|---|---|---|---|---|
+| main | 4, 215 | 23, 397 | 0, 39 | 0, 69 |
+| vertices | 24, 18 | 50, 64 | 2, 0 | 0, 0 |
+| vertices, field via 1 | 11, 67 | 49, 84 | 1, 0 | 0, 0 |
+| vertices, field via 3 | 13, 46 | 44, 24 | 5, 0 | 0, 0 |
+| cuts alone | 9, 105 | 23, 303 | 4, 0 | 0, 56 |
+| vertices, cuts, field via 1 | 15, 6 | 45, 48 | 6, 0 | 0, 0 |
+| vertices, cuts, field via 3 | 13, 45 | 48, 24 | 3, 0 | 0, 0 |
+
+The price brings back about half of what the vertices lose on glasgow_fab, and with it
+findings at vias just outside the field; the cuts take those (6 findings are the keep-outs)
+at the cost of connections again. The cuts alone miss most of what the vertices see. No
+variant gives both. A price moves single vias; which places of a field stay free is a
+question for all balls at once.

@@ -324,6 +324,42 @@ struct Prices {
     via_cap: f64,
 }
 
+/// A ball field as the via price sees it.
+#[derive(Clone)]
+struct FieldBox {
+    u: Point,
+    v: Point,
+    su: (f64, f64),
+    sv: (f64, f64),
+    /// Nets with a ball that cannot leave on the layer of the field: third ring and deeper.
+    deep: HashSet<NetId>,
+}
+
+fn field_boxes(b: &Board) -> Vec<FieldBox> {
+    crate::patterns::grids(b)
+        .iter()
+        .map(|g| {
+            let (u, v) = (g.dir, g.dir.perp());
+            let span = |n: Point| {
+                let at = g.pins.iter().map(|&p| b.pins[p].pos.dot(n));
+                at.fold((f64::MAX, f64::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)))
+            };
+            let (su, sv) = (span(u), span(v));
+            let deep = g
+                .pins
+                .iter()
+                .filter(|&&p| {
+                    let (x, y) = (b.pins[p].pos.dot(u), b.pins[p].pos.dot(v));
+                    let d = (x - su.0).min(su.1 - x).min(y - sv.0).min(sv.1 - y);
+                    (d / g.pitch).round() >= 2.0
+                })
+                .map(|&p| b.pins[p].net)
+                .collect();
+            FieldBox { u, v, su, sv, deep }
+        })
+        .collect()
+}
+
 /// Mutable routing state. Owns its copy of the meshes, because vias split triangles.
 #[derive(Clone)]
 pub struct Router<'a> {
@@ -339,6 +375,9 @@ pub struct Router<'a> {
     /// Per layer and vertex of the mesh the router started from: fixed copper lies at it (a
     /// corner of a pad, of the outline, of a keep-out). Vertices that come later are vias.
     fixed_vert: Vec<Vec<bool>>,
+    /// The ball fields for the via price of `GB_FIELD_VIA`: the box of the field in its own
+    /// axes and the nets of its balls from the third ring inwards.
+    field_boxes: Vec<FieldBox>,
     /// Per layer and edge: the length of the second diagonal where its place in the mesh lets
     /// it count ([`Router::flip_ends`] without the vias), infinite elsewhere.
     flip_len: Vec<Vec<[f64; 3]>>,
@@ -804,10 +843,16 @@ impl<'a> Router<'a> {
                     .collect()
             })
             .collect();
+        let field_boxes = if knobs::FIELD_VIA.num::<f64>() > 0.0 {
+            field_boxes(board)
+        } else {
+            Vec::new()
+        };
         let mut r = Router {
             board,
             sub: sub.clone(),
             cfg,
+            field_boxes,
             cut_pair,
             cut_item,
             vert_clear,
@@ -2784,6 +2829,19 @@ impl<'a> Router<'a> {
                 0.0
             };
             pair_via * base_via * (1.0 + away)
+        };
+        // a via in a ball field closes ways out of it: a net with no deep ball there pays
+        let field_via = knobs::FIELD_VIA.num::<f64>() * base_via;
+        let fields: Vec<&FieldBox> = self.field_boxes.iter().filter(|f| !f.deep.contains(&net)).collect();
+        let pair_via_at = |q: Point| -> f64 {
+            let (mut extra, e) = (pair_via_at(q), 1e-6);
+            if fields.iter().any(|f| {
+                let (x, y) = (q.dot(f.u), q.dot(f.v));
+                x > f.su.0 + e && x < f.su.1 - e && y > f.sv.0 + e && y < f.sv.1 - e
+            }) {
+                extra += field_via;
+            }
+            extra
         };
         let item = Item {
             net,
@@ -5651,6 +5709,19 @@ impl<'a> Router<'a> {
             return None;
         }
         let [p, q] = self.flip_apexes(li, e)?;
+        if knobs::FLIP_VIAS.on() {
+            // a via is an end like fixed copper: the room between two vias next to each other
+            // is this cut and no edge of the mesh
+            let end = |x: u32| {
+                let site = self.m(li).vert_site[x as usize];
+                if site == NONE {
+                    self.fixed_vert[li].get(x as usize).copied().unwrap_or(false)
+                } else {
+                    self.vias.contains_key(&site)
+                }
+            };
+            return (end(p) && end(q)).then_some([p, q]);
+        }
         (self.via_at(li, p).is_none() && self.via_at(li, q).is_none()).then_some([p, q])
     }
 
@@ -5676,7 +5747,21 @@ impl<'a> Router<'a> {
             clear = clear.max(s.clearance);
         }
         let end = |at: f64| at.max(clear).max(self.cut_item) + self.cfg.margin;
-        len < wide + (n - 1) as f64 * clear.max(self.cut_pair) + end(at_p) + end(at_q)
+        let mut vias = 0.0;
+        if knobs::FLIP_VIAS.on()
+            && let Some(ends) = self.flip_apexes(li, e)
+        {
+            // what a via at an end can ask at most beyond the clearance: its radius, or its
+            // hole with the hole clearance
+            let hole = self.board.rules.hole_clearance;
+            for x in ends {
+                let site = self.m(li).vert_site[x as usize];
+                if let Some(v) = (site != NONE).then(|| self.vias.get(&site)).flatten() {
+                    vias += v.r.max(v.drill / 2.0 + hole);
+                }
+            }
+        }
+        len < wide + (n - 1) as f64 * clear.max(self.cut_pair) + end(at_p) + end(at_q) + vias
     }
 
     /// The length of the second diagonal at e where the mesh lets it count (infinite
@@ -5699,7 +5784,10 @@ impl<'a> Router<'a> {
         let [u, v] = m.edges[e as usize];
         let apex = |t: u32| m.tris[t as usize].into_iter().find(|&x| x != u && x != v);
         let (p, q) = (apex(ta)?, apex(tb)?);
-        let fixed = |x: u32| self.fixed_vert[li].get(x as usize).copied().unwrap_or(false);
+        let sites = knobs::FLIP_VIAS.on();
+        let fixed = |x: u32| {
+            self.fixed_vert[li].get(x as usize).copied().unwrap_or(false) || (sites && m.vert_site[x as usize] != NONE)
+        };
         if !fixed(p) || !fixed(q) {
             return None;
         }
