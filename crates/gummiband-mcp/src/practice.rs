@@ -1855,6 +1855,12 @@ fn pour_advice(reason: &str, island_has_site: bool, pad_via: bool) -> &'static s
 }
 
 pub fn ground_pour(p: &GroundPourIn) -> Result<(PathBuf, GroundPourOut)> {
+    ground_pour_filled(p, true)
+}
+
+/// [`ground_pour`]; `fill`: hand the board to kicad-cli for the fill at the end. Without it the
+/// file stays as the writer made it (the tests read that text, with or without a KiCad at hand).
+fn ground_pour_filled(p: &GroundPourIn, fill: bool) -> Result<(PathBuf, GroundPourOut)> {
     use gummiband_app::areas::{self, PourSettings};
     use gummiband_core::fill;
 
@@ -2154,11 +2160,13 @@ pub fn ground_pour(p: &GroundPourIn) -> Result<(PathBuf, GroundPourOut)> {
         });
     }
     // hand back a filled board, so a render or KiCad shows the pours right away
-    match external::refilled(&out_path).and_then(|f| std::fs::copy(&f, &out_path).map_err(anyhow::Error::from)) {
-        Ok(_) => {}
-        Err(e) => warnings.push(format!(
-            "zones not filled ({e:#}): KiCad fills them (B), drc refills them"
-        )),
+    if fill {
+        match external::refilled(&out_path).and_then(|f| std::fs::copy(&f, &out_path).map_err(anyhow::Error::from)) {
+            Ok(_) => {}
+            Err(e) => warnings.push(format!(
+                "zones not filled ({e:#}): KiCad fills them (B), drc refills them"
+            )),
+        }
     }
     Ok((
         out_path.clone(),
@@ -2306,7 +2314,7 @@ mod tests {
         let mut args = args;
         args["path"] = serde_json::json!(pcb.display().to_string());
         let p: GroundPourIn = serde_json::from_value(args).unwrap();
-        let (path, out) = ground_pour(&p).unwrap();
+        let (path, out) = ground_pour_filled(&p, false).unwrap();
         (std::fs::read_to_string(path).unwrap(), out)
     }
 
