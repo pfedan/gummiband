@@ -567,13 +567,6 @@ impl<'a> Copper<'a> {
                 _ => d,
             };
             if d < need + extra - tol {
-                // a track on its pad of a net tie meets the other pad of the tie there
-                if o.kind == ObstacleKind::Pad && !board.tied.is_empty() {
-                    let (a, b) = line.unwrap_or((at, at));
-                    if board.tie_waives(net, o, &nearest(&o.shape, a, b)) {
-                        continue;
-                    }
-                }
                 out.push(Violation {
                     what: format!(
                         "{} {}~{}",
@@ -760,39 +753,6 @@ impl<'a> Copper<'a> {
             }
         }
         out
-    }
-}
-
-/// Where the middle line a-b of a piece and a shape are nearest: the point on the line, and the
-/// point on the shape (on its outline, or the point of the line itself where that lies in the
-/// shape). These are the places KiCad's DRC names as the location of a clearance finding.
-fn nearest(shape: &Shape, a: Point, b: Point) -> [Point; 2] {
-    let on_line = |p: Point| p - crate::geom::point_seg_offset(p, a, b);
-    let towards = |from: Point, to: Point, r: f64| {
-        let d = to - from;
-        if d.len() <= r { to } else { from + d.norm() * r }
-    };
-    match shape {
-        Shape::Circle { c, r } => {
-            let p = on_line(*c);
-            [p, towards(*c, p, *r)]
-        }
-        Shape::Capsule { a: s, b: t, r } => {
-            let (p, q) = crate::geom::seg_seg_nearest(a, b, *s, *t);
-            [p, towards(q, p, *r)]
-        }
-        Shape::Polygon(poly) => {
-            if poly.contains(a) {
-                return [a, a];
-            }
-            if poly.contains(b) {
-                return [b, b];
-            }
-            poly.edges()
-                .map(|(s, t)| crate::geom::seg_seg_nearest(a, b, s, t))
-                .min_by(|x, y| x.0.dist(x.1).total_cmp(&y.0.dist(y.1)))
-                .map_or([a, a], |(p, q)| [p, q])
-        }
     }
 }
 
@@ -1365,10 +1325,11 @@ pub(crate) mod tests {
     }
 
     /// A Kelvin shunt: the sense pad lies on the inner edge of the current pad, and a net tie
-    /// joins the two. The track of each net on its own pad is where the nets meet; copper of
-    /// the current net beside the sense pad and off its own pad keeps the clearance.
+    /// joins the two. KiCad waives the clearance of a track to the other pad of the group only
+    /// in one of the two orders it may test them in, so the check waives nothing, and
+    /// [`Board::tie_anchor`] names the places where the tracks end with their clearance.
     #[test]
-    fn a_track_on_its_pad_of_a_net_tie_meets_the_other_pad_there() {
+    fn a_track_on_its_pad_of_a_net_tie_keeps_clear_of_the_other_pad() {
         let mut b = crate::topo::tests::two_pad_board();
         b.obstacles[0].shape = Shape::Polygon(crate::geom::roundrect_polygon(
             pt(2., 5.),
@@ -1399,47 +1360,27 @@ pub(crate) mod tests {
         pin.pos = pt(2.7125, 5.);
         pin.obstacles = vec![2];
         b.pins.push(pin);
+        b.tied = [(0, 0), (2, 0)].into_iter().collect();
         let geo = |tracks: Vec<Track>| Geometry {
             tracks,
             ..Default::default()
         };
-        // the current comes in from outside and ends in the middle of its pad; the sense track
-        // leaves its pad under the part
-        let power = line((1.0, 5.), (2., 5.), 0);
-        let tap = Track {
+        let tap = |from: Point| Track {
             width: 0.2,
             neck_w: 0.2,
             net: 1,
-            ..line((2.7125, 5.), (4., 5.), 0)
+            ..line((from.x, from.y), (4., 5.), 0)
         };
-        let both = geo(vec![power.clone(), tap.clone()]);
-        let apart = check(&b, &both);
-        assert!(
-            apart.len() >= 2,
-            "without the tie the two pads are strangers: {apart:?}"
-        );
-        b.tied = [(0, 0), (2, 0)].into_iter().collect();
-        assert!(check(&b, &both).is_empty(), "{:?}", check(&b, &both));
-        // the current net past the sense pad, 0.14 mm beside it and off its own pad
-        let past = Track {
-            width: 0.2,
-            neck_w: 0.2,
-            ..line((3.2, 3.), (3.2, 7.), 0)
-        };
-        let v = check(&b, &geo(vec![past]));
-        assert_eq!(v.len(), 1, "{v:?}");
-        assert!(
-            v[0].what.starts_with("pad ") && (v[0].actual - 0.1375).abs() < 1e-6,
-            "{v:?}"
-        );
-        // and the sense net across the current pad is a short as ever
-        let across = Track {
-            width: 0.2,
-            neck_w: 0.2,
-            net: 1,
-            ..line((2.7125, 5.), (1.0, 5.), 0)
-        };
-        assert_eq!(check(&b, &geo(vec![across])).len(), 1);
+        // from the middle of the sense pad the round end of the track lies 0 mm from the
+        // current pad
+        assert!(!check(&b, &geo(vec![tap(pt(2.7125, 5.))])).is_empty());
+        // from its place of the tie the track keeps its clearance and still ends on its pad
+        let at = b.tie_anchor(2).expect("the middle of the sense pad is too near");
+        assert!(at.x > 2.9 && at.x < 2.9625 && (at.y - 5.).abs() < 1e-9, "{at:?}");
+        let v = check(&b, &geo(vec![tap(at)]));
+        assert!(v.is_empty(), "{v:?}");
+        // a pad of no group, and a pad whose middle has the room, stay as they are
+        assert!(b.tie_anchor(1).is_none());
     }
 
     #[test]

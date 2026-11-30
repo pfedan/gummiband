@@ -765,6 +765,12 @@ impl Reader {
                 }
             }
         }
+        // a track to a pad of a net tie ends where it keeps clear of the other pads of the group
+        for pin in first_pin..self.b.pins.len() {
+            if let Some(at) = self.b.tie_anchor(pin) {
+                self.b.pins[pin].pos = at;
+            }
+        }
         let mut court = Rect::empty();
         for g in fp.args() {
             if let Some(h) = g.head()
@@ -1746,7 +1752,14 @@ mod tests {
         let sense = &b.obstacles[b.pins[pin("R1.2")].obstacles[0]];
         let a = b.nets.iter().position(|n| n.name == "A").unwrap() as u32;
         assert_eq!(b.tie_pads(a, sense).count(), 1);
-        assert!(b.tie_waives(a, sense, &[pt(7.2, 10.0)]) && !b.tie_waives(a, sense, &[pt(8.0, 10.0)]));
+        // a track ends where it keeps clear of the other pad of the group: the sense track on
+        // the far half of its pad, the current track in the middle of its own, which has the room
+        let (sense, current) = (b.pins[pin("R1.2")].pos, b.pins[pin("R1.1")].pos);
+        assert!(
+            sense.x > 7.85 && sense.x < 8.0 && (sense.y - 10.0).abs() < 1e-9,
+            "{sense:?}"
+        );
+        assert_eq!(current, pt(7.0, 10.0));
     }
 
     /// The opening of a pad is the pad and its margin: pad, then footprint, then board. The

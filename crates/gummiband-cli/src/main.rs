@@ -1232,7 +1232,13 @@ fn main() -> Result<()> {
                         .unwrap()] += 1;
                 }
                 println!("  deficit <2um <10um <30um <100um more: {def:?}");
-                let severe: Vec<_> = viol.iter().filter(|v| v.actual < v.required * 0.5).collect();
+                // (a width finding is one of its own kind: each is told)
+                let severe: Vec<_> = viol
+                    .iter()
+                    .filter(|v| {
+                        v.actual < v.required * 0.5 || v.what.starts_with("current") || v.what.starts_with("width")
+                    })
+                    .collect();
                 for v in severe.iter().step_by((severe.len() / 12).max(1)) {
                     println!(
                         "  {} at {:.3},{:.3}: {:.4} < {:.4}",
