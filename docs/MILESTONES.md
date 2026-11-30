@@ -1235,6 +1235,108 @@ via (0.5 mm). The edge clearance without a project stays at 0.3 mm (KiCad: 0.5 m
 Open: a width of its own for tracks in a field (0.5 mm pitch), and the findings of a few
 micrometres that the relaxation leaves (`GB_VIA_WALLS`, an experiment, off).
 
+## Small findings after the route: net ties and the second diagonal (2026-11-29)
+
+A look at the few findings that the own check still reported on finished boards, sorted by
+cause instead of by spot. Two causes made up nearly all of them, and neither was one for the
+relaxation to settle afterwards.
+
+**Net ties.** The Kelvin shunt R110 of Lichtschnitzel, Duo and Injector has sense pads inside
+its power pads; the footprint names them as net tie groups. KiCad waives the clearance of a
+track to the other pad of a group where the track lies on its own pad. The reader dropped
+`net_tie_pad_groups`, so the own check reported 4 findings per run that KiCad does not have, the
+search priced them, and the pad exits treated the two pads as a tight row. Now the board holds
+the groups (`Board::tied`), the check waives what KiCad waives, and the exits leave these pads
+alone.
+
+**The second diagonal.** On Tigard two 0.2 mm tracks went through a gap of 0.984 mm between
+the corner of FB2.2 and the end of U3.15, where they need 1.000 mm. No edge of the mesh ran
+between these two pads: the triangulation had picked the other diagonal of the quadrilateral,
+and both tracks fit each of its edges. The search now counts the tracks between the two apexes
+across an edge as well, where both are fixed copper (see "Routing substrate" in
+`docs/ARCHITECTURE.md`).
+
+Own check, draft settings of the batch (`--seed` 0 to 2, Tigard 1 to 3), before and after:
+
+| Board | Before | After |
+| --- | --- | --- |
+| Lichtschnitzel | 4, 5, 4 findings | 0, 0, 0 |
+| Duo | 6, 5, 5 | 1, 1, 1 (a track narrower than its current asks) |
+| Injector | 0, 0, 0 | 0, 0, 0, the same boards |
+| Tigard | 11, 11, 0 | 0, 0, 0, and 12 s instead of 20 s |
+| esp_prog, splitflap_driver | 0 | 0, the same boards |
+
+The count of the second diagonal alone leaves the three own boards byte for byte the same and
+changes one of the 21 synthetic boards (four_signal_layers, clean before and after). It costs
+about 4 % of the time of a route: a bound from the widths and clearances of the tracks at hand
+sorts out the cuts with room to spare before anything is counted. `GB_CUTS=0` turns it off.
+
+Two examples for such a look: `stage_viol` prints the findings of the own check after each
+stage of the geometry, and `cuts` lists the second diagonals and edges over capacity next to
+the clearance spots of a finished route.
+
+Open: a confirmation with the KiCad DRC (no KiCad 10 where this was measured), the `current`
+finding on Duo, and vias in ball fields at draft settings (bga_dense: 8 spots, unchanged). The
+expected list of the geometry stand (`bench/geostand/expected.txt`) differed in 39 lines before
+this change as well and was left alone.
+
+### The KiCad DRC on the two causes, and the net tie done right (2026-11-29)
+
+Measured with KiCad 10.0.7, `--preset draft`, LED controller seeds 0 to 2 and Tigard seeds 1 to
+3, each with and without `GB_CUTS=0`.
+
+**The second diagonal holds.** Without it KiCad reports the same 11 clearance findings on every
+Tigard seed (VREG against FB2.2 with 0.165 to 0.194 mm, Net-(R7-Pad2) against U3.15 with 0.188
+to 0.199 mm, 0.2 asked), with it none of them. What is left on the board comes with the file
+(pads of the resistor networks at 0.15 mm, JP1, drills of U3) or is a via: one at 0.1985 mm from
+a pad on seed 3, and vias 0.32 to 0.45 mm from the board edge where 0.5 is asked.
+
+**The net tie did not.** KiCad reported two shorts at R110 in one of two results whose copper
+at R110 was the same. The cause, shown by swapping the UUIDs of the two sense tracks between the
+files: KiCad's net tie exclusion works for one of the two orders in which it may test a track
+and a pad, and the order follows the UUIDs. With the one set of UUIDs a sense track may overlap
+the current pad by 0.05 mm without a finding, with the other it needs the full 0.2 mm, and the
+layout drawn by hand (the track enters the sense pad from the inside) is a short with it as
+well. Only a track end with the full clearance is clean with both: 0.2 mm off the current pad,
+which the sense pad has room for.
+
+So the waiver of the own check is gone again, and the cause is taken away instead: a track ends
+on a pad of a net tie at the place nearest to its middle where a track of its class keeps the
+clearance to the other pads of the group (`Board::tie_anchor`). On R110 the sense tracks end
+0.225 mm inside of the middle of their pads and the current tracks 0.15 mm outside of the middle
+of theirs. The own check, strict as before the waiver, reports nothing there.
+
+
+KiCad 10 on the result (default settings, seeds 0 to 2): Lichtschnitzel, Duo and Injector have no
+finding on copper and no open connection, nine of nine. On the LED controller the DRC stays
+empty at R110 with either set of UUIDs for the sense tracks and with the two swapped.
+
+KiCad now runs where the cloud threads work as well (10.0.8 from the PPA
+`kicad/kicad-10.0-releases`; the environment allows `ppa.launchpadcontent.net`,
+`keyserver.ubuntu.com` and `api.launchpad.net`), so the DRC is at hand for every such look.
+
+**The `current` finding on Duo.** Two things lay one behind the other on /Power/VDC. The first:
+the via of a layer change that stands for three had been pushed by other copper to the rim of a
+pad of its net (R21.1), where its three vias have no room at any turn of their ring, so it
+stayed one via (0.18 mm of 0.69). The search keeps such a via off the pads of its net; the
+relaxation did not. Now a pad of its net is a wall for it there as well, and the layer change
+gets its three vias on all three seeds. The second is still there: next to the divider R23 the
+track narrows to its neck of 0.4 mm between a 0.2 mm signal track and a pad of R24, 30 um short
+of the room for its 0.75 mm. The rules of the board allow a neck in the courtyard of R23 (no load
+current there, and VDC is a pour in the finished board, which the benchmark strips), so KiCad
+has no finding; the own check counts the way between two wide pads.
+
+**A neck only where the pin asks for one.** The search had taken the courtyard of every exempt
+part as a place to narrow, the 0603 pad of R23 as well, which takes the 0.75 mm. So a signal
+track could share a gap with the wide track that has room for the two only at neck width, and
+the widening afterwards found no room. Now a track necks under a minimum width rule only at a
+pin that cannot take the minimum (`Board::narrow_pin`, the same pins the `current` check lets
+be narrow): at a wide pad it arrives wide, and the thin track finds another way. Own check,
+seeds 0 to 2: Duo 0, 0, 0 (before 1, 1, 1), all 291 connections, 1972, 2041 and 1950 mm (before
+2044, 2020, 2031), 207, 206 and 208 vias (before 206, 202, 197). Lichtschnitzel and Injector
+come out the same to the byte. KiCad 10 on the three Duo results: no copper finding, nothing
+unconnected.
+
 ### A track width of the field
 
 A field whose balls leave no room for a track of the class even at the clearance of a step

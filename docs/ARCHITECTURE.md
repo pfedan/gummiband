@@ -173,6 +173,15 @@ the environment that belong to the pipeline are read there (`GB_SHIFT`, `GB_NO_T
   (`Mesh::opening`). A pad's own opening is simply its clearance.
 - `Pin`: a pad that a net must connect, with its position, layers and the polygon.
 - `Net`: name, net class, pins, priority. Net class gives width, clearance, via size.
+- Net ties: a footprint may name groups of pads that are one piece of copper although their
+  nets differ (KiCad's `net_tie_pad_groups`; a Kelvin shunt with sense pads inside its power
+  pads). `Board::tied` holds the group of each such pin. KiCad waives the clearance of a track
+  to the other pad of its group where it enters its own (`IsNetTieExclusion`), but only in one
+  of the two orders it may test the pair in, and the order follows the UUIDs: the same copper
+  is clean in one file and a short in the next. So the check waives nothing. Instead a track
+  ends on such a pad where it keeps its clearance to the other pads of the group
+  (`Board::tie_anchor`: the place nearest to the middle of the pad with that room; the reader
+  sets it as the place of the pin), and the pads of a group are no tight row for the pad exits.
 - Locked tracks and vias are obstacles of their net; their endpoints join the net's pin set, so a
   pre-routed lane counts as connected copper the router may attach to.
 - Unlocked tracks and vias are removed (or kept with `--keep-unlocked`).
@@ -196,6 +205,16 @@ into ghost points on the other, and capacities went wrong).
   for obstacle sides leaving the vertex at a sharp angle.
 - Apex constraints: an obstacle or via at the vertex opposite an edge blocks the middle of the
   edge; each crossing knows on which side of that apex it passes.
+- The second diagonal: a triangulation holds one diagonal of every quadrilateral, and the room
+  between the two apexes across an edge is tested nowhere although it is as real a passage as
+  the edge. Where both apexes are fixed copper and the quadrilateral is convex, the tracks that
+  pass between them (through the edge on different sides of the two apexes, or around the
+  corner of one of them) are counted against the length of that diagonal like the tracks of an
+  edge (`Router::flip_cut`). The search refuses a way that overfills such a cut, a negotiating
+  search prices it, and the conflict count of the negotiation sees it. A via at an apex takes
+  the cut out: it gives way in the relaxation. A bound from the widths and clearances of the
+  tracks at hand (`Router::flip_tight`) keeps the test off the many cuts with room to spare.
+  `GB_CUTS=0` turns the test off.
 - Via sites: a 0.4 mm grid of candidate points, plus via-in-pad points for plane nets, plus the
   dog-bone points of every ball field (`patterns::grids`: the middle between four balls and half a
   pitch outside the outer ones). Placing a via splits the triangle that holds the site in every layer mesh; routes that already cross it
@@ -229,7 +248,10 @@ each layer stays planar by construction.
 - Capacity: packing of all crossings on an edge with end demands, apex bounds, net class
   clearances and custom rule clearances between net pairs.
 - Track width: net class width; near pins it may neck down to 0.25 mm if no minimum width rule
-  forbids it (or inside the courtyards a rule exempts). Under such a rule a line that leaves the
+  forbids it; under such a rule only inside the courtyard of a part the rule exempts, and only at
+  a pin there that cannot take the minimum (`Board::narrow_pin`): at a wide pad of such a part
+  the track arrives wide, so no thin track shares a gap with it that fits the two only at neck
+  width. Under such a rule a line that leaves the
   courtyard is cut where a track of the class width would no longer reach into it, wherever a
   track gets its shape (`realize::zone_cuts`: the band, the taut pass, the widening), so only the
   piece into the courtyard is narrow and the round end of the wide one stays out of it. On the

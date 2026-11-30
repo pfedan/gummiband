@@ -120,12 +120,14 @@ pub fn width_at(board: &Board, p: usize) -> f64 {
         .min(cls.track_width)
 }
 
-/// Whether the rules let a track be narrower than its class at pin p.
+/// Whether the rules let a track be narrower than its class at pin p: under a minimum width rule
+/// only at a pin of an exempt part that cannot take the minimum (`Board::narrow_pin`).
 fn neck_allowed(board: &Board, p: usize) -> bool {
     let pin = &board.pins[p];
     let cls = board.class_of(pin.net);
     cls.min_width.is_none()
         || (cls.neck_refs.contains(&pin.footprint)
+            && board.narrow_pin(p)
             && board
                 .courtyards
                 .get(&pin.footprint)
@@ -293,7 +295,8 @@ pub fn plan(board: &Board) -> Vec<Plan> {
             .get(pin.footprint.as_str())
             .into_iter()
             .flatten()
-            .filter(|&&q| q != p && board.pins[q].layers.has(layer))
+            // a pad that a net tie joins to this one is no neighbour to keep away from
+            .filter(|&&q| q != p && board.pins[q].layers.has(layer) && !board.tied_pins(p, q))
             .flat_map(|&q| board.pins[q].obstacles.iter().copied())
             .filter_map(|q| {
                 let c = gap_to(board, pin.net, &board.obstacles[q])?;
@@ -939,5 +942,16 @@ pub(crate) mod tests {
         let mut fits = row_board(4, 0.4, 0.2, 0.19, 0.19);
         fits.set_exits();
         assert!(fits.tight_pads.is_empty() && !fits.exits.is_empty());
+    }
+    /// Two pads that a net tie joins are no row: the one is no neighbour the track of the other
+    /// has to keep away from.
+    #[test]
+    fn pads_of_a_net_tie_are_no_tight_row() {
+        let mut b = row_board(2, 0.4, 0.26, 0.2, 0.2);
+        b.set_exits();
+        assert_eq!(b.tight_pads.len(), 2);
+        b.tied = [(0, 0), (1, 0)].into_iter().collect();
+        b.set_exits();
+        assert!(b.tight_pads.is_empty() && b.exits.is_empty());
     }
 }

@@ -1332,6 +1332,65 @@ pub(crate) mod tests {
         assert!(!found(&b, vec![arc(inner, 0), arc(outer - TOL - 1e-5, 1)], vec![]).is_empty());
     }
 
+    /// A Kelvin shunt: the sense pad lies on the inner edge of the current pad, and a net tie
+    /// joins the two. KiCad waives the clearance of a track to the other pad of the group only
+    /// in one of the two orders it may test them in, so the check waives nothing, and
+    /// [`Board::tie_anchor`] names the places where the tracks end with their clearance.
+    #[test]
+    fn a_track_on_its_pad_of_a_net_tie_keeps_clear_of_the_other_pad() {
+        let mut b = crate::topo::tests::two_pad_board();
+        b.obstacles[0].shape = Shape::Polygon(crate::geom::roundrect_polygon(
+            pt(2., 5.),
+            1.225,
+            3.35,
+            0.25,
+            0.0,
+            0.005,
+        ));
+        b.nets.push(crate::board::Net {
+            name: "SENSE".into(),
+            class: 0,
+            pins: vec![2],
+            planes: crate::board::LayerSet::default(),
+            priority: 0,
+        });
+        let mut sense = b.obstacles[0].clone();
+        sense.shape = Shape::Circle {
+            c: pt(2.7125, 5.),
+            r: 0.25,
+        };
+        sense.net = Some(1);
+        sense.pin = Some(2);
+        b.obstacles.push(sense);
+        let mut pin = b.pins[0].clone();
+        pin.name = "P0.2".into();
+        pin.net = 1;
+        pin.pos = pt(2.7125, 5.);
+        pin.obstacles = vec![2];
+        b.pins.push(pin);
+        b.tied = [(0, 0), (2, 0)].into_iter().collect();
+        let geo = |tracks: Vec<Track>| Geometry {
+            tracks,
+            ..Default::default()
+        };
+        let tap = |from: Point| Track {
+            width: 0.2,
+            neck_w: 0.2,
+            net: 1,
+            ..line((from.x, from.y), (4., 5.), 0)
+        };
+        // from the middle of the sense pad the round end of the track lies 0 mm from the
+        // current pad
+        assert!(!check(&b, &geo(vec![tap(pt(2.7125, 5.))])).is_empty());
+        // from its place of the tie the track keeps its clearance and still ends on its pad
+        let at = b.tie_anchor(2).expect("the middle of the sense pad is too near");
+        assert!(at.x > 2.9 && at.x < 2.9625 && (at.y - 5.).abs() < 1e-9, "{at:?}");
+        let v = check(&b, &geo(vec![tap(at)]));
+        assert!(v.is_empty(), "{v:?}");
+        // a pad of no group, and a pad whose middle has the room, stay as they are
+        assert!(b.tie_anchor(1).is_none());
+    }
+
     #[test]
     fn a_via_pair_is_a_capsule() {
         let mut b = crate::topo::tests::two_pad_board();
