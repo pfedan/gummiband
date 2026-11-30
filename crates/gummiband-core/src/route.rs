@@ -2222,7 +2222,15 @@ impl<'a> Router<'a> {
                     None => 0.0,
                 }
             } else {
-                r + self.eff_clearance(n.obs, clr, net) + self.cfg.margin
+                // The margin is room for the geometry step. In the middle between four balls
+                // there is none to give and none to take: the via holds the rule to the balls
+                // or it does not, and no other place near it is better.
+                let margin = if s.dog && o.kind == ObstacleKind::Pad {
+                    0.0
+                } else {
+                    self.cfg.margin
+                };
+                r + self.eff_clearance(n.obs, clr, net) + margin
             };
             if (n.dist as f64) < need {
                 return false;

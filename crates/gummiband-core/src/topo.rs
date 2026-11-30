@@ -71,6 +71,8 @@ pub struct Site {
     /// known yet (the nodes of soft copper). A board with many cutouts makes that distance dear,
     /// and the router asks for it at every via site of every search.
     pub edge: f64,
+    /// A dog-bone place of a pad grid: the middle between four balls (`build_sites`).
+    pub dog: bool,
 }
 
 /// Immutable data shared by all router runs.
@@ -82,6 +84,8 @@ pub struct Shared {
     pub pad_sites: FastMap<u32, Vec<u32>>,
     /// The sites from here on are the nodes of the board's soft copper.
     pub soft_base: usize,
+    /// Dog-bone sites that are vertices of every mesh from the start (`GB_DOG_VERTS`).
+    pub dog_verts: Vec<u32>,
     pub bounds: Rect,
     /// What the relaxation needs of the board alone, by widest track, margin, reach and layer
     /// count (see `relax::BoardStatic`); filled on first use.
@@ -172,6 +176,7 @@ impl Substrate {
             sites: Vec::new(),
             pad_sites: FastMap::default(),
             soft_base: 0,
+            dog_verts: Vec::new(),
             bounds,
             relax_cache: Default::default(),
             ref_map: Default::default(),
@@ -183,12 +188,28 @@ impl Substrate {
                 shared.pad_sites.entry(pin).or_default().push(i as u32);
             }
         }
+        // The dog-bone places of a ball field as vertices of every mesh: two vias next to each
+        // other are then the ends of an edge, and the room between them is measured like any
+        // other. A site that is split into a triangle when it is used has edges only to the
+        // corners of that triangle, and a track finds its way between two such vias.
+        if crate::knobs::DOG_VERTS.on() {
+            for site in shared.sites.iter_mut().filter(|s| s.dog) {
+                site.p = pt(snap(site.p.x), snap(site.p.y));
+            }
+            shared.dog_verts = (0..shared.sites.len() as u32)
+                .filter(|&i| {
+                    let site = &shared.sites[i as usize];
+                    site.dog && layers.iter().all(|&l| classify(board, &shared, l, site.p) == NONE)
+                })
+                .collect();
+        }
         shared.soft_base = shared.sites.len();
         shared.sites.extend(board.soft.nodes.iter().map(|n| Site {
             p: n.at,
             nbrs: Vec::new(),
             pad: None,
             edge: f64::NAN,
+            dog: false,
         }));
         let nsites = shared.sites.len();
         let mut meshes: Vec<Mesh> = layers
@@ -197,10 +218,17 @@ impl Substrate {
             .collect();
         // a site is usable only if it lies in a free triangle on every layer
         let usable: Vec<bool> = (0..nsites)
-            .map(|s| meshes.iter().all(|m| m.site_tri[s] != NONE))
+            .map(|s| {
+                meshes
+                    .iter()
+                    .all(|m| m.site_tri[s] != NONE || m.site_vert.contains_key(&(s as u32)))
+            })
             .collect();
         for m in &mut meshes {
             for (s, &ok) in usable.iter().enumerate() {
+                if !ok && let Some(v) = m.site_vert.remove(&(s as u32)) {
+                    m.vert_site[v as usize] = STEINER;
+                }
                 if !ok && m.site_tri[s] != NONE {
                     let t = m.site_tri[s];
                     if t != PAD_SITE {
@@ -408,6 +436,13 @@ impl Mesh {
                 steiner_handles.push(h.index());
             }
         }
+        let mut dog_handles = Vec::new();
+        for &site in &shared.dog_verts {
+            let p = shared.sites[site as usize].p;
+            if let Ok(h) = cdt.insert(Point2::new(p.x, p.y)) {
+                dog_handles.push((h.index(), site));
+            }
+        }
         // spade can trip over nearly degenerate crossings of constraint edges (an assertion
         // after it already split the edge); the triangulation stays valid, only that constraint
         // piece is missing, so such a constraint is skipped
@@ -459,6 +494,12 @@ impl Mesh {
         };
         for h in steiner_handles {
             m.vert_site[h] = STEINER;
+        }
+        for (h, site) in dog_handles {
+            if m.vert_site[h] == NONE {
+                m.vert_site[h] = site;
+                m.site_vert.insert(site, h as u32);
+            }
         }
         m.build_topology();
         m.status = m
@@ -892,6 +933,7 @@ fn build_sites(board: &Board, shared: &Shared, pitch: f64) -> Vec<Site> {
     // via between the balls lands off the diagonal and closes the channel next to it. (The
     // raster sites stay: a field with only dog-bone sites routed worse on the DDR5 board, with
     // clearance errors between neighbouring vias.)
+    let raster = candidates.len();
     for g in crate::patterns::grids(board) {
         let (u, v) = (g.dir, g.dir.perp());
         let balls: Vec<Point> = g.pins.iter().map(|&p| board.pins[p].pos).collect();
@@ -910,7 +952,8 @@ fn build_sites(board: &Board, shared: &Shared, pitch: f64) -> Vec<Site> {
     }
     candidates
         .par_iter()
-        .filter_map(|&p| {
+        .enumerate()
+        .filter_map(|(i, &p)| {
             // (a courtyard rule may allow a smaller via than the board does elsewhere)
             let min_via_r = board
                 .courtyard_via_at(p)
@@ -973,6 +1016,7 @@ fn build_sites(board: &Board, shared: &Shared, pitch: f64) -> Vec<Site> {
                 nbrs,
                 pad: None,
                 edge,
+                dog: i >= raster,
             })
         })
         .collect()
@@ -1039,6 +1083,7 @@ fn build_pad_sites(board: &Board, shared: &Shared) -> Vec<Site> {
                     nbrs,
                     pad: Some(pi as u32),
                     edge,
+                    dog: false,
                 });
             }
         }
