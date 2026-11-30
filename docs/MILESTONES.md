@@ -1385,3 +1385,45 @@ routed, segments of 0.075 mm outside the field 188 and 0, findings outside the f
 117, inside U3 34 and 4. The findings outside are what the illegal necks had hidden. With
 the fix the three seeds give the same board to the byte (before they differed); not looked
 into. Hashes unchanged (27 runs).
+
+## OrangeCrab against its original: the inner layers (2026-11-30)
+
+The original of the board (gregdavill/OrangeCrab r0.2, KiCad 5, brought to the current format)
+is routed at 0.0889 mm track and clearance on the whole board with vias of 0.3/0.15 and
+0.28/0.15 mm; In1 and In4 are planes (14 mm of track each), In2 carries more track than either
+outer layer (1014 mm; F.Cu 659, B.Cu 952, In3 306). Stripped, with its zones and rules kept,
+`--plane-layers In1.Cu,In4.Cu`, draft: 619 of 733 routed, 216 mm on In2, 1056 mm on F.Cu.
+
+Counted per ring of the field of U3 (18 x 18 at 0.5 mm): the original gives 67 of the 73
+signal balls of rings 1 to 3 a via of their own, the route 9. Via cost a third, the via pass
+off, the ring prices of the earlier experiment: no change. A via of 0.25 mm instead of 0.28:
+673 routed, 72 of 73.
+
+### A via in the middle between four balls needs the rule, not the margin
+
+`site_clear` asks `SEARCH_MARGIN` (10 um) beyond the clearance. A via of 0.28 mm between four
+balls of 0.23 mm at 0.5 mm pitch has less than that left at 0.0889 mm, so the search refused
+the place the field analysis reports as fitting. A dog-bone site (`Site::dog`) drops the
+margin against pads: 670 of 733 routed, 196 vias in the field (original 138), In2 429 mm,
+In3 375 mm. The 27 hash runs are unchanged: no reference board has such a field.
+
+### The room between two vias next to each other (`GB_DOG_VERTS`, experiment, off)
+
+With the vias in the field came 150 findings, 139 of them a track that passes between two
+vias 0.5 mm apart (a gap of 0.22 mm; a track needs 0.267). A site becomes a vertex when it is
+used, by a split of its triangle, with edges to the corners of that triangle only: two vias
+set one after the other often share no edge, and the room between them is no capacity of the
+mesh. Holding the vias in the relaxation made it worse (331 findings, median 23 um): the
+vias had been giving way. With the dog-bone places as vertices of every mesh from the start:
+669 routed, 0 findings.
+
+Over the 11 boards with a pad grid, draft, seeds 1 to 3, off and on: findings 1414 and 564,
+open 2564 and 2774 of 21276. bga_dense 69 and 0 findings; glasgow_fab 215 and 23 findings,
+4 and 21 open; glasgow_loc 397 and 12, 23 and 45 open; haasoscope 820 and 915 open with no
+finding either way. The tracks that passed between two vias find no other way: the field is
+measured right, but nothing plans which places stay free as lanes. Left off.
+
+Open on this board: 44 of the 64 open connections are supply nets that the original connects
+through areas on In3; `--areas fill` leaves GND pads open (GND has planes and small local
+areas on the routed layers) and falls back to tracks. The search takes 28 minutes in draft
+instead of 2 once the vias are allowed.
