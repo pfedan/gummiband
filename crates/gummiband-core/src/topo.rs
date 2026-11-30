@@ -199,7 +199,23 @@ impl Substrate {
             shared.dog_verts = (0..shared.sites.len() as u32)
                 .filter(|&i| {
                     let site = &shared.sites[i as usize];
-                    site.dog && layers.iter().all(|&l| classify(board, &shared, l, site.p) == NONE)
+                    // (only where a via of some class fits at all: a vertex no via can use is
+                    // one more corner for the tracks and nothing else)
+                    let d = board
+                        .classes
+                        .iter()
+                        .map(|c| c.via_diameter)
+                        .chain(board.courtyard_via_at(site.p).map(|v| v.0))
+                        .fold(f64::INFINITY, f64::min);
+                    let c = board
+                        .classes
+                        .iter()
+                        .map(|c| board.clearance_at(site.p, c.clearance))
+                        .fold(f64::INFINITY, f64::min);
+                    let fits = site.nbrs.iter().all(|n| {
+                        board.obstacles[n.obs as usize].kind != ObstacleKind::Pad || n.dist as f64 + 1e-6 >= d / 2.0 + c
+                    });
+                    site.dog && fits && layers.iter().all(|&l| classify(board, &shared, l, site.p) == NONE)
                 })
                 .collect();
         }
