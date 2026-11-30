@@ -1172,6 +1172,16 @@ impl<'a> Router<'a> {
         if let Goal::Pins(p) = &c.goal {
             pins.extend(p.iter().copied());
         }
+        // Under a minimum width rule a neck is for the pin that cannot take the width. At a
+        // pad of an exempt part that can, the track arrives wide, and a thin track that
+        // wants the same gap finds another way: the wide one is the one that may not narrow
+        // (the current check asks the full width between any two such pads).
+        if cls.min_width.is_some() {
+            pins.retain(|&p| self.narrow_pin(p));
+        }
+        if pins.is_empty() {
+            return (Vec::new(), cls.track_width);
+        }
         // near pins the track may narrow to what fits there: the pad width, and at fine pitch
         // the pitch to the next foreign pin of the part minus the clearance. As wide as
         // possible, this copper carries the net's current, but at most 0.4 mm (wider necks ask
@@ -6584,6 +6594,16 @@ pub(crate) mod tests {
         }
         b.nets[0].pins = vec![0, 2, 1];
         assert!(b.narrow_pin(2) && !b.narrow_pin(0) && !b.narrow_pin(1));
+        // every part is exempt and has a courtyard
+        for i in [0, 1, 2] {
+            let (fp, at) = (b.pins[i].footprint.clone(), b.pins[i].pos);
+            let mut c = Rect::empty();
+            c.add(at);
+            b.courtyards.insert(fp.clone(), c.grow(1.0));
+            if !b.classes[0].neck_refs.contains(&fp) {
+                b.classes[0].neck_refs.push(fp);
+            }
+        }
         let sub = Substrate::build(&b, &SubstrateConfig::default());
         let mut r = Router::new(&b, &sub, RouterConfig::default());
         r.plan();
@@ -6594,6 +6614,15 @@ pub(crate) mod tests {
         assert_eq!(r.conns.len(), 2);
         assert_eq!(goal(1), vec![0]);
         assert_eq!(goal(2), vec![0, 1]);
+        // a neck is for the pin that cannot take the width: the wide pad of an exempt part
+        // gets none, so the track arrives there at its full width
+        let wide = r.conns.iter().position(|c| c.from == 1).unwrap();
+        let (zones, w) = r.necks(wide);
+        assert!(zones.is_empty() && w == 0.75, "{zones:?} {w}");
+        let narrow = r.conns.iter().position(|c| c.from == 2).unwrap();
+        let (zones, w) = r.necks(narrow);
+        assert_eq!(zones.len(), 1);
+        assert!(zones[0].contains(pt(5., 5.)) && w < 0.69, "{zones:?} {w}");
         // without the rule the nearest pin joins first, as always
         b.classes[0].min_width = None;
         let mut r = Router::new(&b, &sub, RouterConfig::default());
