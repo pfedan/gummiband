@@ -1249,3 +1249,19 @@ Measured on OrangeCrab (U3: 18 x 18 at 0.5 mm; draft, seeds 1 to 3, `--field-rul
 587/592/597 of 735 routed before, 665/666/662 with it; the route takes 4 to 5 minutes instead
 of half a minute, the field is searched now. Glasgow and ulx3s (0.8 mm) keep their rules. Hashes
 unchanged (27 runs).
+
+### A mask opening over a copper logo hid the copper
+
+OrangeCrab has two copper logos with mask openings 0.02 mm larger than their copper. An
+opening is a keep-out with 0.02 mm to a track, and the search sees the border it meets first:
+it let a 0.2 mm track through the 0.55 mm between the two logos, where the copper asks 0.6 mm,
+and the track came to rest up to 62 um inside the clearance over 1.8 mm (154 to 224 pieces of
+one finding per run). Nothing reached that place before the field rules routed the RAM nets.
+Now an opening that the copper under it covers with its clearance is no obstacle of its own,
+the rule a pad's opening already had. An obstacle hidden behind another one with a smaller
+clearance in general (copper close inside a keep-out area) is still not seen by the search.
+
+OrangeCrab with both (draft, seeds 1 to 3, `--field-rules auto`), before the field track
+width and now: 587/592/597 and 668/663/666 of 735 routed; findings of the own check per piece
+165/130/150 and 117/100/190, none at a graphic; outside the two fields 154/127/127 and
+89/78/69. In seed 3 the field of U3 has 95 pieces, 91 of them below 30 um. Hashes unchanged.
