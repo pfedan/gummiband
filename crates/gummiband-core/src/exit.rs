@@ -120,12 +120,14 @@ pub fn width_at(board: &Board, p: usize) -> f64 {
         .min(cls.track_width)
 }
 
-/// Whether the rules let a track be narrower than its class at pin p.
+/// Whether the rules let a track be narrower than its class at pin p: under a minimum width rule
+/// only at a pin of an exempt part that cannot take the minimum (`Board::narrow_pin`).
 fn neck_allowed(board: &Board, p: usize) -> bool {
     let pin = &board.pins[p];
     let cls = board.class_of(pin.net);
     cls.min_width.is_none()
         || (cls.neck_refs.contains(&pin.footprint)
+            && board.narrow_pin(p)
             && board
                 .courtyards
                 .get(&pin.footprint)

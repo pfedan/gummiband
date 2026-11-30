@@ -1324,5 +1324,15 @@ gets its three vias on all three seeds. The second is still there: next to the d
 track narrows to its neck of 0.4 mm between a 0.2 mm signal track and a pad of R24, 30 um short
 of the room for its 0.75 mm. The rules of the board allow a neck in the courtyard of R23 (no load
 current there, and VDC is a pour in the finished board, which the benchmark strips), so KiCad
-has no finding; the own check counts the way between two wide pads. Open: let the thin track
-give way before a wide one narrows, or let the check take the neck at the pin of an exempt part.
+has no finding; the own check counts the way between two wide pads.
+
+**A neck only where the pin asks for one.** The search had taken the courtyard of every exempt
+part as a place to narrow, the 0603 pad of R23 as well, which takes the 0.75 mm. So a signal
+track could share a gap with the wide track that has room for the two only at neck width, and
+the widening afterwards found no room. Now a track necks under a minimum width rule only at a
+pin that cannot take the minimum (`Board::narrow_pin`, the same pins the `current` check lets
+be narrow): at a wide pad it arrives wide, and the thin track finds another way. Own check,
+seeds 0 to 2: Duo 0, 0, 0 (before 1, 1, 1), all 291 connections, 1972, 2041 and 1950 mm (before
+2044, 2020, 2031), 207, 206 and 208 vias (before 206, 202, 197). Lichtschnitzel and Injector
+come out the same to the byte. KiCad 10 on the three Duo results: no copper finding, nothing
+unconnected.

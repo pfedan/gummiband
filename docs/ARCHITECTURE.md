@@ -248,7 +248,10 @@ each layer stays planar by construction.
 - Capacity: packing of all crossings on an edge with end demands, apex bounds, net class
   clearances and custom rule clearances between net pairs.
 - Track width: net class width; near pins it may neck down to 0.25 mm if no minimum width rule
-  forbids it (or inside the courtyards a rule exempts). Under such a rule a line that leaves the
+  forbids it; under such a rule only inside the courtyard of a part the rule exempts, and only at
+  a pin there that cannot take the minimum (`Board::narrow_pin`): at a wide pad of such a part
+  the track arrives wide, so no thin track shares a gap with it that fits the two only at neck
+  width. Under such a rule a line that leaves the
   courtyard is cut where a track of the class width would no longer reach into it, wherever a
   track gets its shape (`realize::zone_cuts`: the band, the taut pass, the widening), so only the
   piece into the courtyard is narrow and the round end of the wide one stays out of it. On the
