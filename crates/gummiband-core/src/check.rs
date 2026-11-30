@@ -792,6 +792,14 @@ fn min_widths(board: &Board, geo: &Geometry) -> Vec<Violation> {
     // the board minimum holds everywhere, in exempt courtyards too (a taper or a neck below it
     // is what KiCad reports as track_width or connection_width)
     let floor = board.rules.width_floor();
+    // A board whose project names no minimum still has one where a rule area sets a track
+    // width of its own: the width the router keeps everywhere else.
+    let floor = if floor == 0.0 && crate::knobs::LOCAL_RULES.on() && board.rule_areas.iter().any(|a| a.track.is_some())
+    {
+        board.rules.min_track_width
+    } else {
+        floor
+    };
     for t in &geo.tracks {
         for w in t.pts.windows(2) {
             let width = t.piece_width(w[0], w[1]);

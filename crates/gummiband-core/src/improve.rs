@@ -1182,7 +1182,11 @@ fn clean_spots(board: &Board, sub: &Substrate, best: &Candidate, log: bool) -> O
             let zone = zone.grow(1.0);
             let nets = [Some(s.nets.0), s.nets.1];
             for t in c.geo.tracks.iter_mut().filter(|t| {
-                nets.contains(&Some(t.net)) && t.neck_w < t.width && board.class_of(t.net).min_width.is_none()
+                // (a neck below the board minimum is the width of a rule area: it stays there)
+                nets.contains(&Some(t.net))
+                    && t.neck_w < t.width
+                    && t.neck_w >= board.rules.min_track_width.max(board.rules.width_floor()) - 1e-9
+                    && board.class_of(t.net).min_width.is_none()
             }) {
                 t.necks.push(zone);
             }

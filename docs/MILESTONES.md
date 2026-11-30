@@ -1367,3 +1367,21 @@ OrangeCrab with both (draft, seeds 1 to 3, `--field-rules auto`), before the fie
 width and now: 587/592/597 and 668/663/666 of 735 routed; findings of the own check per piece
 165/130/150 and 117/100/190, none at a graphic; outside the two fields 154/127/127 and
 89/78/69. In seed 3 the field of U3 has 95 pieces, 91 of them below 30 um. Hashes unchanged.
+
+### The width of the field left the field
+
+KiCad's DRC on that OrangeCrab result (10.0.7, with the written `.kicad_dru`): the `track_width`
+constraint of the area is accepted, 1912 segments of 0.075 mm in the field of U3 and none
+reported. But 393 segments of 0.075 mm lay outside the field, up to 19.7 mm away, most of them
+GND and P3.3V. Two causes, both from a board without a project file, where the minimum width
+of the project is 0: `necks` asked that minimum whether the width is allowed at the other pins
+of the connection, so every pin of GND got a zone at the width of the field; and `clean_spots`
+lays a neck zone around a finding for every track that has a neck. The own check was blind for
+the same reason. Now the router's own minimum width counts where the project names none, in
+`necks`, in `clean_spots` and in the check (there only on a board with such an area).
+
+OrangeCrab after the merge of main, draft, seed 1, before and after: 659 and 658 of 735
+routed, segments of 0.075 mm outside the field 188 and 0, findings outside the fields 63 and
+117, inside U3 34 and 4. The findings outside are what the illegal necks had hidden. With
+the fix the three seeds give the same board to the byte (before they differed); not looked
+into. Hashes unchanged (27 runs).

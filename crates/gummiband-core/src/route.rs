@@ -1212,7 +1212,7 @@ impl<'a> Router<'a> {
             && cls.min_width.is_none()
         {
             let mut zones: Vec<Rect> = areas.iter().map(|a| a.0).collect();
-            if w >= self.board.rules.width_floor() - 1e-9 {
+            if w >= self.board.rules.min_track_width.max(self.board.rules.width_floor()) - 1e-9 {
                 for &p in pins.iter().filter(|&&p| area_of(p).is_none()) {
                     let pin = &self.board.pins[p];
                     let mut r = Rect::empty();
