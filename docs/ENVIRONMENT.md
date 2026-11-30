@@ -139,6 +139,8 @@ Seeds and limits for benchmarks, constants under test, and ideas that are off by
 | `GB_RIPUP` | number | 3 | Rip-up passes of a router run. |
 | `GB_RIPUP_CUT` | set to anything | off | The rip-up of a router run takes out what the open connection runs into on its way through everything, and takes the state back where that costs a connection. |
 | `GB_ESCAPE` | number | 0 | Extra cost in mm for passing right next to a pad of another net that still waits for its route. |
+| `GB_DIRS_INNER` | set to anything | off | The layer directions hold on the inner routing layers only (the first inner one horizontal, then in turn); the outer layers have none. |
+| `GB_OUTER_COST` | number | 0 | Extra price per mm of track on the two outer layers of a board with inner routing layers, so that they are for break-outs and short ways (0: off). |
 | `GB_DOG_VERTS` | set to anything | off | The dog-bone places of a ball field are vertices of every mesh from the start, so that the room between two vias next to each other is an edge of the mesh. |
 | `GB_SEARCH_MARGIN` | number | 0.01 | Search: room a track or via asks for beyond its clearance, in mm. |
 | `GB_AREA_ESCAPE` | number | 2 | `areas fill`: extra cost in mm for passing right next to a pad of a net left to the fill of its area, while the other nets are laid. |

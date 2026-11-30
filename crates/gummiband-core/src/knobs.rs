@@ -464,6 +464,10 @@ knobs! {
         "The rip-up of a router run takes out what the open connection runs into on its way through everything, and takes the state back where that costs a connection.";
     ESCAPE = "GB_ESCAPE", Experiment, Num, "0",
         "Extra cost in mm for passing right next to a pad of another net that still waits for its route.";
+    DIRS_INNER = "GB_DIRS_INNER", Experiment, Set, "off",
+        "The layer directions hold on the inner routing layers only (the first inner one horizontal, then in turn); the outer layers have none.";
+    OUTER_COST = "GB_OUTER_COST", Experiment, Num, "0",
+        "Extra price per mm of track on the two outer layers of a board with inner routing layers, so that they are for break-outs and short ways (0: off).";
     DOG_VERTS = "GB_DOG_VERTS", Experiment, Set, "off",
         "The dog-bone places of a ball field are vertices of every mesh from the start, so that the room between two vias next to each other is an edge of the mesh.";
     SEARCH_MARGIN = "GB_SEARCH_MARGIN", Experiment, Num, "0.01",

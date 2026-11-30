@@ -1297,10 +1297,28 @@ impl<'a> Router<'a> {
         } else {
             0.0
         };
+        // (experiments) The outer layers as break-out layers: a price per mm there, and the
+        // directions on the inner layers only, the first of them horizontal.
+        let inner = self.nl() >= 3;
+        let outer = inner && (li == 0 || li + 1 == self.nl());
+        let back = back
+            + if outer {
+                knobs::OUTER_COST.num::<f64>() * a.dist(b)
+            } else {
+                0.0
+            };
         if self.cfg.layer_dirs <= 0.0 {
             return back;
         }
         let d = b - a;
+        if inner && knobs::DIRS_INNER.on() {
+            return back
+                + if outer {
+                    0.0
+                } else {
+                    self.cfg.layer_dirs * if li % 2 == 1 { d.y.abs() } else { d.x.abs() }
+                };
+        }
         back + self.cfg.layer_dirs * if li % 2 == 0 { d.y.abs() } else { d.x.abs() }
     }
 
