@@ -1423,6 +1423,29 @@ open 2564 and 2774 of 21276. bga_dense 69 and 0 findings; glasgow_fab 215 and 23
 finding either way. The tracks that passed between two vias find no other way: the field is
 measured right, but nothing plans which places stay free as lanes. Left off.
 
+Refined: only the places where a via of some class fits become vertices. haasoscope, ulx3s,
+glasgow_revC and orangecrab_ext_pll are then unchanged; bga_dense 69 and 0 findings;
+glasgow_fab 215 and 18 findings, 4 and 24 open; glasgow_loc 397 and 64, 23 and 50 open;
+ulx3s_fab 39 and 0, 0 and 2 open. The hashes of bga_dense and bga_escape change with the
+switch on.
+
+With the whole setup of the original (its rules and areas, the net widths, `--pairs pull`,
+`--areas fill`, vias of 0.28 mm, draft, seed 1) and the DRC of KiCad 10: 679 of 741 before
+the margin; 732 with it, 10 open, 84 clearance findings; 733 with `GB_DOG_VERTS`, 8 open, no
+clearance finding, 500 vias (152 in the field of U3), a quarter of the track on each of the
+four routed layers.
+
+### Layer directions and the outer layers as break-out layers (experiments, off)
+
+The route lays every direction on every layer alike. On OrangeCrab, setup as above with
+`GB_DOG_VERTS`, one seed: the direction price in every run (`GB_DIRS_ALL`) at weight 0.5, 1,
+2 and 4 leaves 12, 15, 17 and 18 open with 463, 491, 542 and 665 vias. Directions on the
+inner layers only (`GB_DIRS_INNER`) at 1 and 4: 12 and 15 open. Inner layers at 2 and a price
+of 0.5 per mm on the outer layers (`GB_OUTER_COST`): 732 routed, 10 open, no clearance
+finding, 547 vias; the outer layers still carry about 1550 mm. On glasgow_fab, ulx3s_fab and
+bga_dense, two seeds: no fewer open connections in any variant, 30 to 90 % more vias. A
+direction is a price on every track; what these fields lack is room, and a price finds none.
+
 Open on this board: 44 of the 64 open connections are supply nets that the original connects
 through areas on In3; `--areas fill` leaves GND pads open (GND has planes and small local
 areas on the routed layers) and falls back to tracks. The search takes 28 minutes in draft
