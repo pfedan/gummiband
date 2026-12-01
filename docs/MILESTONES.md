@@ -1526,3 +1526,9 @@ clearance and no pair gap finding, 9 skew findings, 459 vias (139 at U3), 781 s.
 IO_A4, open in every run before, are routed; two of the open ends are balls of U3. There the
 supply balls go to planes, and the places held are those of signals.
 
+Holding only for nets of few pins does not help Glasgow (at most 3 pins: 10 open in two
+seeds instead of 2; at most 6: 7). What does: a place is held while a connection of its net
+is still to be laid, and free again once the net is laid without it. `GB_FIELD_HOLD` is now a
+number, the most pins of a net that holds. With 1000, seeds 1 and 2: glasgow_fab 3 open
+instead of 2, glasgow_loc 33 instead of 32 with 4 findings instead of 16.
+

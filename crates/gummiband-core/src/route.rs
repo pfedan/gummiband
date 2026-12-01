@@ -531,7 +531,7 @@ pub struct Router<'a> {
     /// axes and the nets of its balls from the third ring inwards.
     field_boxes: Vec<FieldBox>,
     /// `GB_FIELD_HOLD`: the planned places of a field by site, as the vias they are kept for.
-    field_held: FastMap<u32, ViaInfo>,
+    field_held: FastMap<u32, (ViaInfo, Vec<u32>)>,
     /// Per layer and edge: the length of the second diagonal where its place in the mesh lets
     /// it count ([`Router::flip_ends`] without the vias), infinite elsewhere.
     flip_len: Vec<Vec<[f64; 3]>>,
@@ -1059,15 +1059,26 @@ impl<'a> Router<'a> {
             disc_planar: true,
             extra_discs: HashMap::new(),
         };
-        if knobs::FIELD_HOLD.on() {
+        let hold: f64 = knobs::FIELD_HOLD.num();
+        if hold > 0.0 {
+            let mut pins_of: HashMap<NetId, usize> = HashMap::new();
+            for p in &board.pins {
+                *pins_of.entry(p.net).or_default() += 1;
+            }
             // a planned place is kept for its ball on every layer, like the via that will stand
             // there: a track laid before must not run across it
             let mut held = FastMap::default();
             for (i, site) in r.sub.shared.sites.iter().enumerate().filter(|(_, s)| s.dog) {
                 for f in &r.field_boxes {
                     for (&net, ps) in &f.plan {
+                        // (a supply net has many balls and many ways: it holds none)
+                        if pins_of.get(&net).copied().unwrap_or(0) as f64 > hold {
+                            continue;
+                        }
                         if ps.iter().any(|p| p.dist(site.p) < 1e-6) {
-                            held.insert(i as u32, r.via_info(i as u32, net, 1));
+                            // (with the connections it waits for: once they are laid
+                            // without it, the place is free again)
+                            held.insert(i as u32, (r.via_info(i as u32, net, 1), Vec::new()));
                         }
                     }
                 }
@@ -1249,7 +1260,10 @@ impl<'a> Router<'a> {
         if site == NONE {
             return None;
         }
-        if let Some(held) = self.field_held.get(&site).filter(|_| !self.vias.contains_key(&site)) {
+        if let Some((held, waits)) = self.field_held.get(&site)
+            && !self.vias.contains_key(&site)
+            && waits.iter().any(|&c| self.conn_segs[c as usize].is_empty())
+        {
             return Some(*held);
         }
         Some(self.vias.get(&site).copied().unwrap_or(ViaInfo {
@@ -4493,6 +4507,7 @@ impl<'a> Router<'a> {
         self.conns = idx.iter().map(|&i| slots[i].take().unwrap()).collect();
         self.pair_up();
         self.conn_segs = vec![Vec::new(); self.conns.len()];
+        self.rehold();
         self.conn_vias = vec![Vec::new(); self.conns.len()];
     }
 
@@ -4659,12 +4674,27 @@ impl<'a> Router<'a> {
         keys
     }
 
+    /// The connections each held place of a field waits for, after the list changed.
+    fn rehold(&mut self) {
+        if self.field_held.is_empty() {
+            return;
+        }
+        let mut of: HashMap<NetId, Vec<u32>> = HashMap::new();
+        for (i, c) in self.conns.iter().enumerate() {
+            of.entry(c.net).or_default().push(i as u32);
+        }
+        for (via, waits) in self.field_held.values_mut() {
+            *waits = of.get(&via.net).cloned().unwrap_or_default();
+        }
+    }
+
     /// Reorder the planned connections by a key (lower first; ties keep the plan order).
     pub fn reorder(&mut self, key: impl Fn(&Conn) -> f64) {
         let mut idx: Vec<usize> = (0..self.conns.len()).collect();
         idx.sort_by(|&a, &b| key(&self.conns[a]).total_cmp(&key(&self.conns[b])).then(a.cmp(&b)));
         self.conns = idx.iter().map(|&i| self.conns[i].clone()).collect();
         self.pair_up();
+        self.rehold();
     }
 
     /// The nets of a differential pair go one after the other, so that nothing gets between.
@@ -4688,6 +4718,7 @@ impl<'a> Router<'a> {
             }
         }
         self.conns = out;
+        self.rehold();
     }
 
     /// Route all planned connections. Returns the number routed.
@@ -4701,6 +4732,7 @@ impl<'a> Router<'a> {
     }
 
     pub fn run(&mut self) -> usize {
+        self.rehold();
         // A pad of a net left to the fill of its area waits until the fill is known, which is
         // after this pass: a track right next to it pays the escape price all the way through,
         // so that the fill, or the pad's own piece of copper, finds the pad open.
@@ -5124,6 +5156,7 @@ impl<'a> Router<'a> {
     /// legal topology; the rip-up passes of [`Router::run`] take over from there, with the
     /// history as a guide.
     pub fn negotiate(&mut self) {
+        self.rehold();
         let log = knobs::log(knobs::Log::Neg);
         let growth: f64 = knobs::NEG_GROWTH.num();
         let history: f64 = knobs::NEG_HISTORY.num();
