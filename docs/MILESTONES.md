@@ -1508,3 +1508,16 @@ findings summed (main, the three without the plan, with the plan):
   clearance findings, 8 and 6 skew findings, 0 and 7 findings of the gap of a pair, 147 and
   131 vias at U3, 732 and 926 s. Other RAM nets stay open, not fewer.
 
+### What keeps the last balls of OrangeCrab in (`GB_FIELD_HOLD`, experiment, off)
+
+Of the open connections of the two runs above, looked at one by one: the far ends are free,
+the ball in U3 is enclosed, and not by vias alone. Tracks on In2, In3 and B.Cu run across the
+dog-bone places next to it (RAM_D1: no foreign via at any of its four places, a track on all
+four). The seven pair gap findings are bends of RAM_LDQS on In3 just outside the field, 0.10
+instead of 0.12 mm.
+
+`GB_FIELD_HOLD` keeps a planned place free on every layer: until its via stands it counts as
+that via for every other net. On Glasgow that takes more than it gives, draft, seeds 1 to 3:
+glasgow_fab 12 open instead of 3, glasgow_loc 60 instead of 48. Every deep ball holds a
+place there, the supply balls too, and the places held are the room the others leave by.
+

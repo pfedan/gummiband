@@ -530,6 +530,8 @@ pub struct Router<'a> {
     /// The ball fields for the via price of `GB_FIELD_VIA`: the box of the field in its own
     /// axes and the nets of its balls from the third ring inwards.
     field_boxes: Vec<FieldBox>,
+    /// `GB_FIELD_HOLD`: the planned places of a field by site, as the vias they are kept for.
+    field_held: FastMap<u32, ViaInfo>,
     /// Per layer and edge: the length of the second diagonal where its place in the mesh lets
     /// it count ([`Router::flip_ends`] without the vias), infinite elsewhere.
     flip_len: Vec<Vec<[f64; 3]>>,
@@ -1005,6 +1007,7 @@ impl<'a> Router<'a> {
             sub: sub.clone(),
             cfg,
             field_boxes,
+            field_held: FastMap::default(),
             cut_pair,
             cut_item,
             vert_clear,
@@ -1056,6 +1059,21 @@ impl<'a> Router<'a> {
             disc_planar: true,
             extra_discs: HashMap::new(),
         };
+        if knobs::FIELD_HOLD.on() {
+            // a planned place is kept for its ball on every layer, like the via that will stand
+            // there: a track laid before must not run across it
+            let mut held = FastMap::default();
+            for (i, site) in r.sub.shared.sites.iter().enumerate().filter(|(_, s)| s.dog) {
+                for f in &r.field_boxes {
+                    for (&net, ps) in &f.plan {
+                        if ps.iter().any(|p| p.dist(site.p) < 1e-6) {
+                            held.insert(i as u32, r.via_info(i as u32, net, 1));
+                        }
+                    }
+                }
+            }
+            r.field_held = held;
+        }
         r.flip_len = (0..r.sub.m.len())
             .map(|li| (0..r.m(li).edges.len() as u32).map(|e| r.flip_span(li, e)).collect())
             .collect();
@@ -1230,6 +1248,9 @@ impl<'a> Router<'a> {
         let site = self.m(li).vert_site[v as usize];
         if site == NONE {
             return None;
+        }
+        if let Some(held) = self.field_held.get(&site).filter(|_| !self.vias.contains_key(&site)) {
+            return Some(*held);
         }
         Some(self.vias.get(&site).copied().unwrap_or(ViaInfo {
             net: NetId::MAX,
