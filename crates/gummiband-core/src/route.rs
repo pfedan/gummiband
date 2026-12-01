@@ -1079,22 +1079,13 @@ impl<'a> Router<'a> {
                 })
                 .collect();
         }
-        let hold: f64 = knobs::FIELD_HOLD.num();
-        if hold > 0.0 {
-            let mut pins_of: HashMap<NetId, usize> = HashMap::new();
-            for p in &board.pins {
-                *pins_of.entry(p.net).or_default() += 1;
-            }
+        if knobs::FIELD_HOLD.on() {
             // a planned place is kept for its ball on every layer, like the via that will stand
             // there: a track laid before must not run across it
             let mut held = FastMap::default();
             for (i, site) in r.sub.shared.sites.iter().enumerate().filter(|(_, s)| s.dog) {
                 for f in &r.field_boxes {
                     for (&net, ps) in &f.plan {
-                        // (a supply net has many balls and many ways: it holds none)
-                        if pins_of.get(&net).copied().unwrap_or(0) as f64 > hold {
-                            continue;
-                        }
                         if ps.iter().any(|p| p.dist(site.p) < 1e-6) {
                             // (with the connections it waits for: once they are laid
                             // without it, the place is free again)

@@ -1573,3 +1573,13 @@ vertices alone and the package: 669 and 668 of 733 routed, 5 and 2 RAM connectio
 26 and 22 open ends at U3, 0 and 3 findings, 1699 and 2206 s. The 15 quick hash runs are
 the same with the package on: none of them has a tight field.
 
+### The package is the default (2026-12-01)
+
+Decided by Daniel on the numbers above. `GB_DOG_VERTS`, `GB_FLIP_VIAS`, `GB_FIELD_PLAN` and
+`GB_FIELD_HOLD` are on unless set to `0`, `GB_FIELD_VIA` is 1; `GB_FIELD_HOLD` is a switch
+again, the limit by pins is gone. Of the 27 hash runs two change and are set anew on
+purpose, bga_dense and bga_escape (both with fewer vias and no open end, bga_dense without
+its findings); the other 25 are byte for byte the same. What it costs: glasgow_loc and
+ulx3s_fab leave connections open that were laid against the rules before. `GB_DOG_HOLD`
+stays an experiment, off.
+
