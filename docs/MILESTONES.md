@@ -1521,3 +1521,8 @@ that via for every other net. On Glasgow that takes more than it gives, draft, s
 glasgow_fab 12 open instead of 3, glasgow_loc 60 instead of 48. Every deep ball holds a
 place there, the supply balls too, and the places held are the room the others leave by.
 
+On OrangeCrab it is the best run so far, same setup, seed 1: 735 of 741 routed, 7 open, no
+clearance and no pair gap finding, 9 skew findings, 459 vias (139 at U3), 781 s. RAM_A6 and
+IO_A4, open in every run before, are routed; two of the open ends are balls of U3. There the
+supply balls go to planes, and the places held are those of signals.
+
