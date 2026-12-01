@@ -1568,4 +1568,8 @@ without the switch, and a board without a ball field is not touched by any switc
 package. With the whole package, seeds 1 and 2: glasgow_fab 3 open and the keep-out findings
 alone, glasgow_loc 32 open and 14 findings (33 and 4 with the cut everywhere; at the
 dog-bone places only: 29 and 75), ulx3s_fab 4 open and no finding.
+OrangeCrab in the plain setup (stripped, planes on In1 and In4, no pairs, no fill, seed 1),
+vertices alone and the package: 669 and 668 of 733 routed, 5 and 2 RAM connections open,
+26 and 22 open ends at U3, 0 and 3 findings, 1699 and 2206 s. The 15 quick hash runs are
+the same with the package on: none of them has a tight field.
 
