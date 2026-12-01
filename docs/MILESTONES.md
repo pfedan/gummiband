@@ -1503,4 +1503,8 @@ findings summed (main, the three without the plan, with the plan):
   on 100 places): 23 and 397, 45 and 48, 48 and 18.
 - ulx3s_fab: 0 and 39, 6 and 0 either way: a track passes between its vias, there is no plan.
 - bga_dense, bga_escape: no open connection, 69 and 0 findings on bga_dense.
+- OrangeCrab with the whole setup of the original, seed 1, DRC of KiCad 10, `GB_DOG_VERTS`
+  alone and with the three others: 729 and 730 of 741 routed, 13 and 12 open, 12 and 0
+  clearance findings, 8 and 6 skew findings, 0 and 7 findings of the gap of a pair, 147 and
+  131 vias at U3, 732 and 926 s. Other RAM nets stay open, not fewer.
 
