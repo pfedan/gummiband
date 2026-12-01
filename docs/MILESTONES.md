@@ -1537,3 +1537,12 @@ gap findings, 4, 5 and 5 skew findings. The hold without the release had none of
 two in seed 1: a place given up early is room a later track takes. The open ends are now
 mostly at the small parts around the field (resistor arrays, connectors), not in it.
 
+### A via held on its place in the relaxation (`GB_DOG_HOLD`, experiment, off)
+
+The 16 clearance findings of those three runs all lie in the field of U3, and at each a via
+has left its dog-bone place by 4 to 26 um: the place leaves it less than 10. Held there
+(`GB_DOG_HOLD`), same runs: 734, 734 and 735 routed, no pair gap finding, but 9, 9 and 19
+clearance findings of up to 86 um, now of the tracks beside the vias. As before the
+vertices: a via that gives way was the cheaper error. Glasgow and ulx3s_fab the same either
+way. Not the way; the tracks have to come to the via with the room they need.
+
