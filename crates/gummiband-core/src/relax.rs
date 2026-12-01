@@ -1094,6 +1094,21 @@ pub fn relax_while(
     // takes its neighbours along, everything else stays as it is
     let mut awake: Vec<bool> = geo.tracks.iter().map(|t| !t.resting).collect();
     let mut via_awake: Vec<bool> = geo.vias.iter().map(|v| !v.resting).collect();
+    // `GB_DOG_HOLD`: a via on a dog-bone place of a ball field stays there. The place leaves
+    // it a few micrometres at most, and the pushes of the tracks around it are more than that.
+    let dog_held: Vec<bool> = if crate::knobs::DOG_HOLD.on() {
+        let mut places: std::collections::HashSet<(i64, i64)> = Default::default();
+        let key = |p: Point| ((p.x * 1e4).round() as i64, (p.y * 1e4).round() as i64);
+        for s in sub.shared.sites.iter().filter(|s| s.dog) {
+            places.insert(key(s.p));
+        }
+        geo.vias
+            .iter()
+            .map(|v| v.drill > 0.0 && places.contains(&key(v.at)))
+            .collect()
+    } else {
+        vec![false; geo.vias.len()]
+    };
     let lazy = awake.iter().chain(&via_awake).any(|a| !a);
     let via_layer: Vec<Option<LayerId>> = geo.vias.iter().map(|v| v.layer).collect();
     // per via pair the tracks that end on it (and whether with their start)
@@ -1348,7 +1363,7 @@ pub fn relax_while(
             .par_iter()
             .enumerate()
             .map_init(Sweep::default, |sweep: &mut Sweep, (vi, &(vc, vr, vn, vclr))| {
-                if !via_awake[vi] || (on_gpu_now && !starts_batch(it)) {
+                if !via_awake[vi] || dog_held[vi] || (on_gpu_now && !starts_batch(it)) {
                     return vc;
                 }
                 let half = halves[vi];

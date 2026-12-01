@@ -474,6 +474,8 @@ knobs! {
         "With `GB_FIELD_VIA`: one plan per ball field where no track passes between two vias next to each other. Every deep ball gets a dog-bone place for its via so that as few vias as can be stand next to each other, and pays the price anywhere else in the field.";
     FIELD_HOLD = "GB_FIELD_HOLD", Experiment, Num, "0",
         "With `GB_FIELD_PLAN` and `GB_DOG_VERTS`: the planned place of a net with at most this many pins counts as the via it is kept for on every layer before that via stands, so no track of another net runs across it (0: off).";
+    DOG_HOLD = "GB_DOG_HOLD", Experiment, Set, "off",
+        "Relaxation: a via that stands on a dog-bone place of a ball field stays there.";
     FLIP_VIAS = "GB_FLIP_VIAS", Experiment, Set, "off",
         "The second diagonal of two triangles counts as a cut between two vias too, and between a via and fixed copper: the room between two vias next to each other, which no edge of the mesh spans.";
     DOG_VERTS = "GB_DOG_VERTS", Experiment, Set, "off",
