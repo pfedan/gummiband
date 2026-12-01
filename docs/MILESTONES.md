@@ -1531,4 +1531,9 @@ seeds instead of 2; at most 6: 7). What does: a place is held while a connection
 is still to be laid, and free again once the net is laid without it. `GB_FIELD_HOLD` is now a
 number, the most pins of a net that holds. With 1000, seeds 1 and 2: glasgow_fab 3 open
 instead of 2, glasgow_loc 33 instead of 32 with 4 findings instead of 16.
+On OrangeCrab with the release, seeds 1 to 3: 737 of 742, 735 and 733 of 741 routed, 7, 6
+and 9 open, of them 0, 2 and 3 balls of U3; 3, 7 and 6 clearance findings, 3, 4 and 1 pair
+gap findings, 4, 5 and 5 skew findings. The hold without the release had none of the first
+two in seed 1: a place given up early is room a later track takes. The open ends are now
+mostly at the small parts around the field (resistor arrays, connectors), not in it.
 
