@@ -333,9 +333,15 @@ struct FieldBox {
     sv: (f64, f64),
     /// Nets with a ball that cannot leave on the layer of the field: third ring and deeper.
     deep: HashSet<NetId>,
+    /// `GB_FIELD_PLAN`: per such net the places of its vias in the field (empty: no plan).
+    plan: HashMap<NetId, Vec<Point>>,
 }
 
-fn field_boxes(b: &Board) -> Vec<FieldBox> {
+fn field_boxes(b: &Board, sites: &[crate::topo::Site], usable: &[u32], plan: bool) -> Vec<FieldBox> {
+    let mut pins_of: HashMap<NetId, usize> = HashMap::new();
+    for p in &b.pins {
+        *pins_of.entry(p.net).or_default() += 1;
+    }
     crate::patterns::grids(b)
         .iter()
         .map(|g| {
@@ -345,22 +351,168 @@ fn field_boxes(b: &Board) -> Vec<FieldBox> {
                 at.fold((f64::MAX, f64::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)))
             };
             let (su, sv) = (span(u), span(v));
-            let deep = g
+            // the rings that leave on the layer of the field: the outer one, and one more for
+            // every track that passes between two balls at the rules of the place
+            let shallow = g.pins.first().map_or(2.0, |&p| {
+                let pin = &b.pins[p];
+                let cls = b.class_of(pin.net);
+                let c = b.clearance_at(g.center, cls.clearance);
+                let w = b.rules.min_track_width.max(b.rules.width_floor()).min(cls.track_width);
+                let gap = g.pitch - pin.size.0.min(pin.size.1);
+                1.0 + ((gap - c + 1e-6) / (w + c)).floor().clamp(0.0, 1.0)
+            });
+            let balls: Vec<usize> = g
                 .pins
                 .iter()
-                .filter(|&&p| {
+                .copied()
+                .filter(|&p| {
                     let (x, y) = (b.pins[p].pos.dot(u), b.pins[p].pos.dot(v));
                     let d = (x - su.0).min(su.1 - x).min(y - sv.0).min(sv.1 - y);
-                    (d / g.pitch).round() >= 2.0
+                    (d / g.pitch).round() >= shallow
                 })
-                .map(|&p| b.pins[p].net)
                 .collect();
-            FieldBox { u, v, su, sv, deep }
+            let deep = balls.iter().map(|&p| b.pins[p].net).collect();
+            let plan = if plan {
+                field_plan(b, g, &balls, &pins_of, sites, usable)
+            } else {
+                HashMap::new()
+            };
+            FieldBox {
+                u,
+                v,
+                su,
+                sv,
+                deep,
+                plan,
+            }
         })
         .collect()
 }
 
-/// Mutable routing state. Owns its copy of the meshes, because vias split triangles.
+/// One plan for all deep balls of a field: each gets one of the dog-bone places next to it for
+/// its via, balls of one net may share a place, and as few pairs of vias as can be stand next
+/// to each other along the lattice. Where no track passes between two such vias, every pair is
+/// a closed way out for the balls behind it. Empty where a track passes: no plan is needed.
+fn field_plan(
+    b: &Board,
+    g: &crate::patterns::PadGrid,
+    balls: &[usize],
+    pins_of: &HashMap<NetId, usize>,
+    sites: &[crate::topo::Site],
+    usable: &[u32],
+) -> HashMap<NetId, Vec<Point>> {
+    // the rules where the field is: its own area may set a via, a clearance and a width
+    let Some(&first) = balls.first() else {
+        return HashMap::new();
+    };
+    let (net, at) = (b.pins[first].net, g.center);
+    let cls = b.class_of(net);
+    let (d, drill) = b.via_at(net, at);
+    let c = b.clearance_at(at, cls.clearance);
+    let need = d / 2.0 + c.max(b.hole_gap_at(net, at) - (d - drill) / 2.0);
+    // (the narrowest track the board allows: a track may neck down between two vias)
+    let w = b.rules.min_track_width.max(b.rules.width_floor()).min(cls.track_width);
+    if g.pitch >= 2.0 * need + w + 0.02 {
+        return HashMap::new();
+    }
+    let centre = g.center;
+    // the places: dog-bone sites of this field, by lattice cell
+    let cell = |p: Point| {
+        let d = p - centre;
+        (
+            (d.dot(g.dir) / g.pitch * 2.0).round() as i64,
+            (d.dot(g.dir.perp()) / g.pitch * 2.0).round() as i64,
+        )
+    };
+    let reach = g.pitch * 0.75;
+    let mut place: HashMap<(i64, i64), Point> = HashMap::new();
+    let all: Vec<u32> = if usable.is_empty() {
+        (0..sites.len() as u32).filter(|&i| sites[i as usize].dog).collect()
+    } else {
+        usable.to_vec()
+    };
+    for &i in &all {
+        let p = sites[i as usize].p;
+        if balls.iter().any(|&q| b.pins[q].pos.dist(p) < reach) {
+            place.insert(cell(p), p);
+        }
+    }
+    // the balls that need a way, in the order of the pins
+    let mut todo: Vec<(usize, Vec<(i64, i64)>)> = Vec::new();
+    for &q in balls {
+        if pins_of.get(&b.pins[q].net).copied().unwrap_or(0) < 2 {
+            continue;
+        }
+        let c = cell(b.pins[q].pos);
+        let mut cand: Vec<(i64, i64)> = [(-1, -1), (1, -1), (-1, 1), (1, 1)]
+            .into_iter()
+            .map(|(i, j)| (c.0 + i, c.1 + j))
+            .filter(|k| place.contains_key(k))
+            .collect();
+        // outwards first: among equal plans the via stands on the side of the way out
+        cand.sort_by_key(|k| (std::cmp::Reverse(k.0 * k.0 + k.1 * k.1), *k));
+        if !cand.is_empty() {
+            todo.push((q, cand));
+        }
+    }
+    let mut pick: Vec<usize> = vec![usize::MAX; todo.len()];
+    // what a ball pays for a place while the others stand as they are
+    let price = |pick: &[usize], i: usize, k: (i64, i64)| -> f64 {
+        let net = b.pins[todo[i].0].net;
+        let (mut shared, mut foreign, mut next) = (false, false, 0);
+        let mut seen: HashSet<(i64, i64)> = HashSet::new();
+        for (j, (q, cand)) in todo.iter().enumerate() {
+            if j == i || pick[j] == usize::MAX {
+                continue;
+            }
+            let o = cand[pick[j]];
+            if o == k {
+                if b.pins[*q].net == net {
+                    shared = true;
+                } else {
+                    foreign = true;
+                }
+            } else if (o.0 - k.0).abs() + (o.1 - k.1).abs() == 2 && seen.insert(o) {
+                next += 1;
+            }
+        }
+        if foreign {
+            1e6
+        } else if shared {
+            // a via that is there already closes nothing more
+            -0.5
+        } else {
+            next as f64
+        }
+    };
+    for _ in 0..40 {
+        let mut moved = false;
+        for i in 0..todo.len() {
+            let mut best = (f64::MAX, usize::MAX);
+            for (n, &k) in todo[i].1.iter().enumerate() {
+                let c = price(&pick, i, k);
+                if c < best.0 - 1e-9 {
+                    best = (c, n);
+                }
+            }
+            if best.1 != pick[i] {
+                pick[i] = best.1;
+                moved = true;
+            }
+        }
+        if !moved {
+            break;
+        }
+    }
+    let mut out: HashMap<NetId, Vec<Point>> = HashMap::new();
+    for (i, (q, cand)) in todo.iter().enumerate() {
+        if pick[i] != usize::MAX {
+            out.entry(b.pins[*q].net).or_default().push(place[&cand[pick[i]]]);
+        }
+    }
+    out
+}
+
 #[derive(Clone)]
 pub struct Router<'a> {
     pub board: &'a Board,
@@ -844,7 +996,7 @@ impl<'a> Router<'a> {
             })
             .collect();
         let field_boxes = if knobs::FIELD_VIA.num::<f64>() > 0.0 {
-            field_boxes(board)
+            field_boxes(board, &sub.shared.sites, &sub.shared.dog_verts, knobs::FIELD_PLAN.on())
         } else {
             Vec::new()
         };
@@ -2832,14 +2984,21 @@ impl<'a> Router<'a> {
         };
         // a via in a ball field closes ways out of it: a net with no deep ball there pays
         let field_via = knobs::FIELD_VIA.num::<f64>() * base_via;
-        let fields: Vec<&FieldBox> = self.field_boxes.iter().filter(|f| !f.deep.contains(&net)).collect();
         let pair_via_at = |q: Point| -> f64 {
             let (mut extra, e) = (pair_via_at(q), 1e-6);
-            if fields.iter().any(|f| {
+            for f in &self.field_boxes {
                 let (x, y) = (q.dot(f.u), q.dot(f.v));
-                x > f.su.0 + e && x < f.su.1 - e && y > f.sv.0 + e && y < f.sv.1 - e
-            }) {
-                extra += field_via;
+                if !(x > f.su.0 + e && x < f.su.1 - e && y > f.sv.0 + e && y < f.sv.1 - e) {
+                    continue;
+                }
+                // a deep ball is free at the place its field planned for it, or anywhere in
+                // the field where there is no plan
+                let free = f.deep.contains(&net)
+                    && (f.plan.is_empty() || f.plan.get(&net).is_some_and(|ps| ps.iter().any(|p| p.dist(q) < 1e-3)));
+                if !free {
+                    extra += field_via;
+                    break;
+                }
             }
             extra
         };

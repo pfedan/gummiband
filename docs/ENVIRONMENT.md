@@ -141,7 +141,8 @@ Seeds and limits for benchmarks, constants under test, and ideas that are off by
 | `GB_ESCAPE` | number | 0 | Extra cost in mm for passing right next to a pad of another net that still waits for its route. |
 | `GB_DIRS_INNER` | set to anything | off | The layer directions hold on the inner routing layers only (the first inner one horizontal, then in turn); the outer layers have none. |
 | `GB_OUTER_COST` | number | 0 | Extra price per mm of track on the two outer layers of a board with inner routing layers, so that they are for break-outs and short ways (0: off). |
-| `GB_FIELD_VIA` | number | 0 | A via inside a ball field costs this many vias more for a net with no ball there from the third ring inwards: the two outer rings leave on their layer and keep the ways out of the field open (0: off). |
+| `GB_FIELD_VIA` | number | 0 | A via inside a ball field costs this many vias more for a net with no deep ball there: the rings that can leave on their layer (the outer one, and the second where a track passes between two balls) keep the ways out of the field open (0: off). |
+| `GB_FIELD_PLAN` | set to anything | off | With `GB_FIELD_VIA`: one plan per ball field where no track passes between two vias next to each other. Every deep ball gets a dog-bone place for its via so that as few vias as can be stand next to each other, and pays the price anywhere else in the field. |
 | `GB_FLIP_VIAS` | set to anything | off | The second diagonal of two triangles counts as a cut between two vias too, and between a via and fixed copper: the room between two vias next to each other, which no edge of the mesh spans. |
 | `GB_DOG_VERTS` | set to anything | off | The dog-bone places of a ball field are vertices of every mesh from the start, so that the room between two vias next to each other is an edge of the mesh. |
 | `GB_SEARCH_MARGIN` | number | 0.01 | Search: room a track or via asks for beyond its clearance, in mm. |

@@ -469,7 +469,9 @@ knobs! {
     OUTER_COST = "GB_OUTER_COST", Experiment, Num, "0",
         "Extra price per mm of track on the two outer layers of a board with inner routing layers, so that they are for break-outs and short ways (0: off).";
     FIELD_VIA = "GB_FIELD_VIA", Experiment, Num, "0",
-        "A via inside a ball field costs this many vias more for a net with no ball there from the third ring inwards: the two outer rings leave on their layer and keep the ways out of the field open (0: off).";
+        "A via inside a ball field costs this many vias more for a net with no deep ball there: the rings that can leave on their layer (the outer one, and the second where a track passes between two balls) keep the ways out of the field open (0: off).";
+    FIELD_PLAN = "GB_FIELD_PLAN", Experiment, Set, "off",
+        "With `GB_FIELD_VIA`: one plan per ball field where no track passes between two vias next to each other. Every deep ball gets a dog-bone place for its via so that as few vias as can be stand next to each other, and pays the price anywhere else in the field.";
     FLIP_VIAS = "GB_FLIP_VIAS", Experiment, Set, "off",
         "The second diagonal of two triangles counts as a cut between two vias too, and between a via and fixed copper: the room between two vias next to each other, which no edge of the mesh spans.";
     DOG_VERTS = "GB_DOG_VERTS", Experiment, Set, "off",

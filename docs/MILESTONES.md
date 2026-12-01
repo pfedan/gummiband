@@ -1482,3 +1482,25 @@ findings at vias just outside the field; the cuts take those (6 findings are the
 at the cost of connections again. The cuts alone miss most of what the vertices see. No
 variant gives both. A price moves single vias; which places of a field stay free is a
 question for all balls at once.
+
+### One plan for the vias of a field (`GB_FIELD_PLAN`, experiment, off)
+
+Where no track passes between two vias one pitch apart, every such pair closes a way out for
+the balls behind it; two vias across a diagonal leave one open. The plan gives every deep ball
+of a field one of the dog-bone places next to it, balls of one net may share one, and a sweep
+over the balls moves each to the place with the fewest vias next to it along the lattice until
+none moves. With `GB_FIELD_VIA` a deep ball then pays the price at every other place of its
+field. Which rings are deep follows from the rules at the place: the outer ring leaves on its
+layer, the second one too where a track passes between two balls. No plan where a track
+passes between two vias.
+
+Draft, seeds 1 to 3, with `GB_DOG_VERTS`, `GB_FLIP_VIAS` and `GB_FIELD_VIA=1`, open and
+findings summed (main, the three without the plan, with the plan):
+
+- glasgow_fab: 4 and 215, 15 and 6, 3 and 6. The 6 are the two keep-out findings of every
+  run: one connection open per run and no finding of the route, where main lays 70 a run.
+- glasgow_loc (the field at 5 mil by a rule, no track between two balls, so 81 deep balls
+  on 100 places): 23 and 397, 45 and 48, 48 and 18.
+- ulx3s_fab: 0 and 39, 6 and 0 either way: a track passes between its vias, there is no plan.
+- bga_dense, bga_escape: no open connection, 69 and 0 findings on bga_dense.
+
