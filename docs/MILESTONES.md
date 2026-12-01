@@ -1583,3 +1583,9 @@ its findings); the other 25 are byte for byte the same. What it costs: glasgow_l
 ulx3s_fab leave connections open that were laid against the rules before. `GB_DOG_HOLD`
 stays an experiment, off.
 
+OrangeCrab with the package as it is now the default (the cut only at vias of a field), the
+setup of the original, seeds 1 to 3, DRC of KiCad 10: 737 of 741 routed, 5 open (three balls
+of U3 and one pin of a resistor array), no clearance finding in the own check or in KiCad's,
+1 pair gap and 8 skew findings, 493 vias (142 at U3), 960 s. The best run so far, and the
+same board for all three seeds: the seed has no effect here, which is to be looked into.
+
