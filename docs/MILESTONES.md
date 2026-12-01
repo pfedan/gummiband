@@ -1546,3 +1546,14 @@ clearance findings of up to 86 um, now of the tracks beside the vias. As before 
 vertices: a via that gives way was the cheaper error. Glasgow and ulx3s_fab the same either
 way. Not the way; the tracks have to come to the via with the room they need.
 
+### The package on the boards without a tight field
+
+`GB_DOG_VERTS`, `GB_FLIP_VIAS`, `GB_FIELD_VIA=1`, `GB_FIELD_PLAN`, `GB_FIELD_HOLD=1000`
+against none of them, draft, seed 1, the 32 other boards of the scratch bench (oc25 runs
+into the time limit either way). 22 boards keep open connections and findings; of those
+with a change: duo 1 and 0 findings, fine_pitch_mixed 1 open with 2 findings and none of
+either, ulx3s 168 and 169 open with 1 and 0 findings, orangecrab_ext_pll 167 and 169 open
+with 136 and 123 findings; ledctl 0 and 7 findings, haasoscope 0 and 3 findings, both with
+the same open connections; kit-dev-coldfire 186 and 275 vias. One seed: the two boards with
+new findings are the ones to look at before the package can be the default.
+
