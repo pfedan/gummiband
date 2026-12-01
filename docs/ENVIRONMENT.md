@@ -85,6 +85,11 @@ Each turns off a behaviour that is on by default (or, for the `GB_NO_*` names, a
 | `GB_NO_DISC` | set to anything | off | The first line of a track comes from the funnel through its portals, with a share of the slack, instead of the band pulled taut against the discs around the vertices of its triangles. |
 | `GB_NO_ARCS` | set to anything | off | Tracks are realised as polylines, without arcs around the corners. |
 | `GB_NO_TUNE_ROOM` | set to anything | off | CLI `route`: length tuning does not make room for its meanders first. |
+| `GB_FIELD_VIA` | number | 1 | A via inside a ball field costs this many vias more for a net with no deep ball there: the rings that can leave on their layer (the outer one, and the second where a track passes between two balls) keep the ways out of the field open (0: off). |
+| `GB_FIELD_PLAN` | `0` turns it off | on | With `GB_FIELD_VIA`: one plan per ball field where no track passes between two vias next to each other. Every deep ball gets a dog-bone place for its via so that as few vias as can be stand next to each other, and pays the price anywhere else in the field. |
+| `GB_FIELD_HOLD` | `0` turns it off | on | With `GB_FIELD_PLAN` and `GB_DOG_VERTS`: a planned place counts as the via it is kept for on every layer while a connection of its net is still to be laid, so no track of another net runs across it. |
+| `GB_FLIP_VIAS` | `0` turns it off | on | The second diagonal of two triangles counts as a cut at a via in a ball field too, against another such via or fixed copper: the room between two vias next to each other, which no edge of the mesh spans. |
+| `GB_DOG_VERTS` | `0` turns it off | on | The dog-bone places of a ball field are vertices of every mesh from the start, so that the room between two vias next to each other is an edge of the mesh. |
 
 ## Experiments and measurements
 
@@ -139,6 +144,9 @@ Seeds and limits for benchmarks, constants under test, and ideas that are off by
 | `GB_RIPUP` | number | 3 | Rip-up passes of a router run. |
 | `GB_RIPUP_CUT` | set to anything | off | The rip-up of a router run takes out what the open connection runs into on its way through everything, and takes the state back where that costs a connection. |
 | `GB_ESCAPE` | number | 0 | Extra cost in mm for passing right next to a pad of another net that still waits for its route. |
+| `GB_DIRS_INNER` | set to anything | off | The layer directions hold on the inner routing layers only (the first inner one horizontal, then in turn); the outer layers have none. |
+| `GB_OUTER_COST` | number | 0 | Extra price per mm of track on the two outer layers of a board with inner routing layers, so that they are for break-outs and short ways (0: off). |
+| `GB_DOG_HOLD` | set to anything | off | Relaxation: a via that stands on a dog-bone place of a ball field stays there. |
 | `GB_SEARCH_MARGIN` | number | 0.01 | Search: room a track or via asks for beyond its clearance, in mm. |
 | `GB_AREA_ESCAPE` | number | 2 | `areas fill`: extra cost in mm for passing right next to a pad of a net left to the fill of its area, while the other nets are laid. |
 | `GB_AREA_SLACK` | number | 0.035 | `areas fill`: added to every clearance of the fill when the model runs inside the search, in mm; more of it and the search counts on wider strips of fill only. |

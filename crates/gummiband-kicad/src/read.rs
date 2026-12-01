@@ -99,8 +99,8 @@ pub fn read_board(path: &Path, opts: &ReadOptions) -> Result<KicadBoard> {
         kb.board.rule_areas = std::mem::take(&mut kb.board.rule_areas)
             .into_iter()
             .filter_map(|mut a| {
-                let (_, clearance, via, hole) = rules.iter().find(|r| r.0 == a.name)?;
-                (a.clearance, a.via, a.hole) = (*clearance, *via, *hole);
+                let (_, clearance, via, hole, track) = rules.iter().find(|r| r.0 == a.name)?;
+                (a.clearance, a.via, a.hole, a.track) = (*clearance, *via, *hole, *track);
                 Some(a)
             })
             .collect();
@@ -672,6 +672,30 @@ impl Reader {
         for i in std::mem::take(&mut self.openings) {
             let opening = &self.b.obstacles[i];
             let bb = opening.shape.bbox();
+            // An opening that copper under it keeps every other net out of anyway is no obstacle
+            // of its own: the clearance of that copper reaches beyond it. As an obstacle it
+            // would hide the copper, the search sees the border of what it meets first and
+            // would let a track come as near as an opening allows. (A pad's opening is only
+            // made where it reaches beyond the clearance of the pad; this is the same rule for
+            // an opening drawn over a copper graphic, a logo.)
+            let outline = opening.shape.to_polygon(0.005);
+            let covered = |p: Point| {
+                self.b.obstacles.iter().any(|o| {
+                    matches!(o.kind, ObstacleKind::Pad | ObstacleKind::Graphic)
+                        && o.layers.intersects(opening.layers)
+                        && o.shape.dist_to_point(p) <= o.clearance - MASK_GAP
+                })
+            };
+            if outline.edges().all(|(a, b)| covered(a) && covered(a.lerp(b, 0.5))) {
+                let opening = &mut self.b.obstacles[i];
+                opening.layers = LayerSet::default();
+                opening.kind = ObstacleKind::Keepout {
+                    vias: false,
+                    tracks: false,
+                    mask: true,
+                };
+                continue;
+            }
             let mut nets: Vec<NetId> = Vec::new();
             for o in &self.b.obstacles {
                 if matches!(o.kind, ObstacleKind::Pad | ObstacleKind::Graphic)
@@ -1172,6 +1196,7 @@ impl Reader {
                         clearance: None,
                         via: None,
                         hole: None,
+                        track: None,
                         why: String::new(),
                     });
                 }
@@ -1811,6 +1836,47 @@ mod tests {
             assert!((pad_clearance(&b, reference) - clearance).abs() < 1e-9, "{reference}");
         }
         assert!(openings(&b).is_empty());
+    }
+
+    /// A copper logo with its mask opening a hair larger: the copper keeps every track further
+    /// away than the opening reaches, so the opening is no obstacle and does not hide the
+    /// copper from the search. An opening that reaches beyond the clearance of the copper stays.
+    #[test]
+    fn an_opening_the_copper_under_it_covers_is_no_obstacle() {
+        let logo = |at: &str, mask: f64| {
+            let square = |h: f64, layer: &str| {
+                format!(
+                    r#"(fp_poly (pts (xy -{h} -{h}) (xy {h} -{h}) (xy {h} {h}) (xy -{h} {h})) (layer "{layer}") (width 0.01) (fill solid))"#
+                )
+            };
+            footprint(
+                "LOGO",
+                at,
+                &format!("{} {}", square(1.0, "F.Cu"), square(mask, "F.Mask")),
+            )
+        };
+        let text = format!(
+            r#"(kicad_pcb (version 20221018) (generator "test")
+            (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (38 "B.Mask" user) (39 "F.Mask" user))
+            (net 0 "") (net 1 "A") (net 2 "B")
+            {} {})"#,
+            logo("10 10", 1.02),
+            logo("30 10", 1.5)
+        );
+        let b = parse_board(text, None, &ReadOptions::default()).unwrap().board;
+        let at: Vec<i64> = openings(&b)
+            .iter()
+            .map(|o| o.shape.bbox().center().x.round() as i64)
+            .collect();
+        // (the polygon and the four lines of its outline)
+        assert!(at.len() == 5 && at.iter().all(|x| (28..=32).contains(x)), "{at:?}");
+        // the copper of both is there
+        let copper = |x: f64| {
+            b.obstacles
+                .iter()
+                .any(|o| o.kind == ObstacleKind::Graphic && (o.shape.bbox().center().x - x).abs() < 0.1)
+        };
+        assert!(copper(10.0) && copper(30.0));
     }
 
     /// Mask shapes: closed to everyone over bare board, open to the net of the copper in them,

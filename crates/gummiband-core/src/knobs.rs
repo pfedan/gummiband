@@ -464,6 +464,22 @@ knobs! {
         "The rip-up of a router run takes out what the open connection runs into on its way through everything, and takes the state back where that costs a connection.";
     ESCAPE = "GB_ESCAPE", Experiment, Num, "0",
         "Extra cost in mm for passing right next to a pad of another net that still waits for its route.";
+    DIRS_INNER = "GB_DIRS_INNER", Experiment, Set, "off",
+        "The layer directions hold on the inner routing layers only (the first inner one horizontal, then in turn); the outer layers have none.";
+    OUTER_COST = "GB_OUTER_COST", Experiment, Num, "0",
+        "Extra price per mm of track on the two outer layers of a board with inner routing layers, so that they are for break-outs and short ways (0: off).";
+    FIELD_VIA = "GB_FIELD_VIA", Switch, Num, "1",
+        "A via inside a ball field costs this many vias more for a net with no deep ball there: the rings that can leave on their layer (the outer one, and the second where a track passes between two balls) keep the ways out of the field open (0: off).";
+    FIELD_PLAN = "GB_FIELD_PLAN", Switch, NotZero, "on",
+        "With `GB_FIELD_VIA`: one plan per ball field where no track passes between two vias next to each other. Every deep ball gets a dog-bone place for its via so that as few vias as can be stand next to each other, and pays the price anywhere else in the field.";
+    FIELD_HOLD = "GB_FIELD_HOLD", Switch, NotZero, "on",
+        "With `GB_FIELD_PLAN` and `GB_DOG_VERTS`: a planned place counts as the via it is kept for on every layer while a connection of its net is still to be laid, so no track of another net runs across it.";
+    DOG_HOLD = "GB_DOG_HOLD", Experiment, Set, "off",
+        "Relaxation: a via that stands on a dog-bone place of a ball field stays there.";
+    FLIP_VIAS = "GB_FLIP_VIAS", Switch, NotZero, "on",
+        "The second diagonal of two triangles counts as a cut at a via in a ball field too, against another such via or fixed copper: the room between two vias next to each other, which no edge of the mesh spans.";
+    DOG_VERTS = "GB_DOG_VERTS", Switch, NotZero, "on",
+        "The dog-bone places of a ball field are vertices of every mesh from the start, so that the room between two vias next to each other is an edge of the mesh.";
     SEARCH_MARGIN = "GB_SEARCH_MARGIN", Experiment, Num, "0.01",
         "Search: room a track or via asks for beyond its clearance, in mm.";
     AREA_ESCAPE = "GB_AREA_ESCAPE", Experiment, Num, "2",

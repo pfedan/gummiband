@@ -1336,3 +1336,256 @@ seeds 0 to 2: Duo 0, 0, 0 (before 1, 1, 1), all 291 connections, 1972, 2041 and 
 2044, 2020, 2031), 207, 206 and 208 vias (before 206, 202, 197). Lichtschnitzel and Injector
 come out the same to the byte. KiCad 10 on the three Duo results: no copper finding, nothing
 unconnected.
+
+### A track width of the field
+
+A field whose balls leave no room for a track of the class even at the clearance of a step
+(0.5 mm pitch: 0.27 mm between balls of 0.23 mm) gets the least track of the step as well:
+the rule area carries a track width, the neck of a connection with a ball in the area is the
+whole area at that width, the check allows it where a piece touches the area, and the rule
+file gets `track_width`. The 3 mil step keeps 0.15 mm between copper and its drill of 0.15 mm
+instead of 0.2 mm, so its via fits between four balls at 0.5 mm pitch. A track has one neck
+width: the pins outside the area keep their neck zones only where the board allows that width.
+
+Measured on OrangeCrab (U3: 18 x 18 at 0.5 mm; draft, seeds 1 to 3, `--field-rules auto`):
+587/592/597 of 735 routed before, 665/666/662 with it; the route takes 4 to 5 minutes instead
+of half a minute, the field is searched now. Glasgow and ulx3s (0.8 mm) keep their rules. Hashes
+unchanged (27 runs).
+
+### A mask opening over a copper logo hid the copper
+
+OrangeCrab has two copper logos with mask openings 0.02 mm larger than their copper. An
+opening is a keep-out with 0.02 mm to a track, and the search sees the border it meets first:
+it let a 0.2 mm track through the 0.55 mm between the two logos, where the copper asks 0.6 mm,
+and the track came to rest up to 62 um inside the clearance over 1.8 mm (154 to 224 pieces of
+one finding per run). Nothing reached that place before the field rules routed the RAM nets.
+Now an opening that the copper under it covers with its clearance is no obstacle of its own,
+the rule a pad's opening already had. An obstacle hidden behind another one with a smaller
+clearance in general (copper close inside a keep-out area) is still not seen by the search.
+
+OrangeCrab with both (draft, seeds 1 to 3, `--field-rules auto`), before the field track
+width and now: 587/592/597 and 668/663/666 of 735 routed; findings of the own check per piece
+165/130/150 and 117/100/190, none at a graphic; outside the two fields 154/127/127 and
+89/78/69. In seed 3 the field of U3 has 95 pieces, 91 of them below 30 um. Hashes unchanged.
+
+### The width of the field left the field
+
+KiCad's DRC on that OrangeCrab result (10.0.7, with the written `.kicad_dru`): the `track_width`
+constraint of the area is accepted, 1912 segments of 0.075 mm in the field of U3 and none
+reported. But 393 segments of 0.075 mm lay outside the field, up to 19.7 mm away, most of them
+GND and P3.3V. Two causes, both from a board without a project file, where the minimum width
+of the project is 0: `necks` asked that minimum whether the width is allowed at the other pins
+of the connection, so every pin of GND got a zone at the width of the field; and `clean_spots`
+lays a neck zone around a finding for every track that has a neck. The own check was blind for
+the same reason. Now the router's own minimum width counts where the project names none, in
+`necks`, in `clean_spots` and in the check (there only on a board with such an area).
+
+OrangeCrab after the merge of main, draft, seed 1, before and after: 659 and 658 of 735
+routed, segments of 0.075 mm outside the field 188 and 0, findings outside the fields 63 and
+117, inside U3 34 and 4. The findings outside are what the illegal necks had hidden. With
+the fix the three seeds give the same board to the byte (before they differed); not looked
+into. Hashes unchanged (27 runs).
+
+## OrangeCrab against its original: the inner layers (2026-11-30)
+
+The original of the board (gregdavill/OrangeCrab r0.2, KiCad 5, brought to the current format)
+is routed at 0.0889 mm track and clearance on the whole board with vias of 0.3/0.15 and
+0.28/0.15 mm; In1 and In4 are planes (14 mm of track each), In2 carries more track than either
+outer layer (1014 mm; F.Cu 659, B.Cu 952, In3 306). Stripped, with its zones and rules kept,
+`--plane-layers In1.Cu,In4.Cu`, draft: 619 of 733 routed, 216 mm on In2, 1056 mm on F.Cu.
+
+Counted per ring of the field of U3 (18 x 18 at 0.5 mm): the original gives 67 of the 73
+signal balls of rings 1 to 3 a via of their own, the route 9. Via cost a third, the via pass
+off, the ring prices of the earlier experiment: no change. A via of 0.25 mm instead of 0.28:
+673 routed, 72 of 73.
+
+### A via in the middle between four balls needs the rule, not the margin
+
+`site_clear` asks `SEARCH_MARGIN` (10 um) beyond the clearance. A via of 0.28 mm between four
+balls of 0.23 mm at 0.5 mm pitch has less than that left at 0.0889 mm, so the search refused
+the place the field analysis reports as fitting. A dog-bone site (`Site::dog`) drops the
+margin against pads: 670 of 733 routed, 196 vias in the field (original 138), In2 429 mm,
+In3 375 mm. The 27 hash runs are unchanged: no reference board has such a field.
+
+### The room between two vias next to each other (`GB_DOG_VERTS`, experiment, off)
+
+With the vias in the field came 150 findings, 139 of them a track that passes between two
+vias 0.5 mm apart (a gap of 0.22 mm; a track needs 0.267). A site becomes a vertex when it is
+used, by a split of its triangle, with edges to the corners of that triangle only: two vias
+set one after the other often share no edge, and the room between them is no capacity of the
+mesh. Holding the vias in the relaxation made it worse (331 findings, median 23 um): the
+vias had been giving way. With the dog-bone places as vertices of every mesh from the start:
+669 routed, 0 findings.
+
+Over the 11 boards with a pad grid, draft, seeds 1 to 3, off and on: findings 1414 and 564,
+open 2564 and 2774 of 21276. bga_dense 69 and 0 findings; glasgow_fab 215 and 23 findings,
+4 and 21 open; glasgow_loc 397 and 12, 23 and 45 open; haasoscope 820 and 915 open with no
+finding either way. The tracks that passed between two vias find no other way: the field is
+measured right, but nothing plans which places stay free as lanes. Left off.
+
+Refined: only the places where a via of some class fits become vertices. haasoscope, ulx3s,
+glasgow_revC and orangecrab_ext_pll are then unchanged; bga_dense 69 and 0 findings;
+glasgow_fab 215 and 18 findings, 4 and 24 open; glasgow_loc 397 and 64, 23 and 50 open;
+ulx3s_fab 39 and 0, 0 and 2 open. The hashes of bga_dense and bga_escape change with the
+switch on.
+
+With the whole setup of the original (its rules and areas, the net widths, `--pairs pull`,
+`--areas fill`, vias of 0.28 mm, draft, seed 1) and the DRC of KiCad 10: 679 of 741 before
+the margin; 732 with it, 10 open, 84 clearance findings; 733 with `GB_DOG_VERTS`, 8 open, no
+clearance finding, 500 vias (152 in the field of U3), a quarter of the track on each of the
+four routed layers.
+
+### Layer directions and the outer layers as break-out layers (experiments, off)
+
+The route lays every direction on every layer alike. On OrangeCrab, setup as above with
+`GB_DOG_VERTS`, one seed: the direction price in every run (`GB_DIRS_ALL`) at weight 0.5, 1,
+2 and 4 leaves 12, 15, 17 and 18 open with 463, 491, 542 and 665 vias. Directions on the
+inner layers only (`GB_DIRS_INNER`) at 1 and 4: 12 and 15 open. Inner layers at 2 and a price
+of 0.5 per mm on the outer layers (`GB_OUTER_COST`): 732 routed, 10 open, no clearance
+finding, 547 vias; the outer layers still carry about 1550 mm. On glasgow_fab, ulx3s_fab and
+bga_dense, two seeds: no fewer open connections in any variant, 30 to 90 % more vias. A
+direction is a price on every track; what these fields lack is room, and a price finds none.
+
+Open on this board: 44 of the 64 open connections are supply nets that the original connects
+through areas on In3; `--areas fill` leaves GND pads open (GND has planes and small local
+areas on the routed layers) and falls back to tracks. The search takes 28 minutes in draft
+instead of 2 once the vias are allowed.
+
+### Who walls the field in, and two more switches (experiments, off)
+
+What Glasgow loses with `GB_DOG_VERTS` (rules of the fab: via 0.35/0.2 mm, hole clearance
+0.25 mm, so no track of 0.15 mm passes between two vias 0.8 mm apart): balls of the third ring
+and deeper of U30. In the picture the balls of the two outer rings, which leave on their own
+layer, set vias between the balls, and those vias stand in a row in front of the inner ones.
+Without the vertices the same tracks passed between the vias as hole findings.
+
+- `GB_FIELD_VIA`: a via inside a field costs that many vias more for a net with no ball there
+  from the third ring inwards.
+- `GB_FLIP_VIAS`: the cut along the second diagonal of two triangles counts between two vias
+  and between a via and fixed copper too, anywhere on the board.
+
+Draft, seeds 1 to 3, open and findings summed (the two keep-out findings of the Glasgow
+boards are in every run):
+
+| | glasgow_fab | glasgow_loc | ulx3s_fab | bga_dense |
+|---|---|---|---|---|
+| main | 4, 215 | 23, 397 | 0, 39 | 0, 69 |
+| vertices | 24, 18 | 50, 64 | 2, 0 | 0, 0 |
+| vertices, field via 1 | 11, 67 | 49, 84 | 1, 0 | 0, 0 |
+| vertices, field via 3 | 13, 46 | 44, 24 | 5, 0 | 0, 0 |
+| cuts alone | 9, 105 | 23, 303 | 4, 0 | 0, 56 |
+| vertices, cuts, field via 1 | 15, 6 | 45, 48 | 6, 0 | 0, 0 |
+| vertices, cuts, field via 3 | 13, 45 | 48, 24 | 3, 0 | 0, 0 |
+
+The price brings back about half of what the vertices lose on glasgow_fab, and with it
+findings at vias just outside the field; the cuts take those (6 findings are the keep-outs)
+at the cost of connections again. The cuts alone miss most of what the vertices see. No
+variant gives both. A price moves single vias; which places of a field stay free is a
+question for all balls at once.
+
+### One plan for the vias of a field (`GB_FIELD_PLAN`, experiment, off)
+
+Where no track passes between two vias one pitch apart, every such pair closes a way out for
+the balls behind it; two vias across a diagonal leave one open. The plan gives every deep ball
+of a field one of the dog-bone places next to it, balls of one net may share one, and a sweep
+over the balls moves each to the place with the fewest vias next to it along the lattice until
+none moves. With `GB_FIELD_VIA` a deep ball then pays the price at every other place of its
+field. Which rings are deep follows from the rules at the place: the outer ring leaves on its
+layer, the second one too where a track passes between two balls. No plan where a track
+passes between two vias.
+
+Draft, seeds 1 to 3, with `GB_DOG_VERTS`, `GB_FLIP_VIAS` and `GB_FIELD_VIA=1`, open and
+findings summed (main, the three without the plan, with the plan):
+
+- glasgow_fab: 4 and 215, 15 and 6, 3 and 6. The 6 are the two keep-out findings of every
+  run: one connection open per run and no finding of the route, where main lays 70 a run.
+- glasgow_loc (the field at 5 mil by a rule, no track between two balls, so 81 deep balls
+  on 100 places): 23 and 397, 45 and 48, 48 and 18.
+- ulx3s_fab: 0 and 39, 6 and 0 either way: a track passes between its vias, there is no plan.
+- bga_dense, bga_escape: no open connection, 69 and 0 findings on bga_dense.
+- OrangeCrab with the whole setup of the original, seed 1, DRC of KiCad 10, `GB_DOG_VERTS`
+  alone and with the three others: 729 and 730 of 741 routed, 13 and 12 open, 12 and 0
+  clearance findings, 8 and 6 skew findings, 0 and 7 findings of the gap of a pair, 147 and
+  131 vias at U3, 732 and 926 s. Other RAM nets stay open, not fewer.
+
+### What keeps the last balls of OrangeCrab in (`GB_FIELD_HOLD`, experiment, off)
+
+Of the open connections of the two runs above, looked at one by one: the far ends are free,
+the ball in U3 is enclosed, and not by vias alone. Tracks on In2, In3 and B.Cu run across the
+dog-bone places next to it (RAM_D1: no foreign via at any of its four places, a track on all
+four). The seven pair gap findings are bends of RAM_LDQS on In3 just outside the field, 0.10
+instead of 0.12 mm.
+
+`GB_FIELD_HOLD` keeps a planned place free on every layer: until its via stands it counts as
+that via for every other net. On Glasgow that takes more than it gives, draft, seeds 1 to 3:
+glasgow_fab 12 open instead of 3, glasgow_loc 60 instead of 48. Every deep ball holds a
+place there, the supply balls too, and the places held are the room the others leave by.
+
+On OrangeCrab it is the best run so far, same setup, seed 1: 735 of 741 routed, 7 open, no
+clearance and no pair gap finding, 9 skew findings, 459 vias (139 at U3), 781 s. RAM_A6 and
+IO_A4, open in every run before, are routed; two of the open ends are balls of U3. There the
+supply balls go to planes, and the places held are those of signals.
+
+Holding only for nets of few pins does not help Glasgow (at most 3 pins: 10 open in two
+seeds instead of 2; at most 6: 7). What does: a place is held while a connection of its net
+is still to be laid, and free again once the net is laid without it. `GB_FIELD_HOLD` is now a
+number, the most pins of a net that holds. With 1000, seeds 1 and 2: glasgow_fab 3 open
+instead of 2, glasgow_loc 33 instead of 32 with 4 findings instead of 16.
+On OrangeCrab with the release, seeds 1 to 3: 737 of 742, 735 and 733 of 741 routed, 7, 6
+and 9 open, of them 0, 2 and 3 balls of U3; 3, 7 and 6 clearance findings, 3, 4 and 1 pair
+gap findings, 4, 5 and 5 skew findings. The hold without the release had none of the first
+two in seed 1: a place given up early is room a later track takes. The open ends are now
+mostly at the small parts around the field (resistor arrays, connectors), not in it.
+
+### A via held on its place in the relaxation (`GB_DOG_HOLD`, experiment, off)
+
+The 16 clearance findings of those three runs all lie in the field of U3, and at each a via
+has left its dog-bone place by 4 to 26 um: the place leaves it less than 10. Held there
+(`GB_DOG_HOLD`), same runs: 734, 734 and 735 routed, no pair gap finding, but 9, 9 and 19
+clearance findings of up to 86 um, now of the tracks beside the vias. As before the
+vertices: a via that gives way was the cheaper error. Glasgow and ulx3s_fab the same either
+way. Not the way; the tracks have to come to the via with the room they need.
+
+### The package on the boards without a tight field
+
+`GB_DOG_VERTS`, `GB_FLIP_VIAS`, `GB_FIELD_VIA=1`, `GB_FIELD_PLAN`, `GB_FIELD_HOLD=1000`
+against none of them, draft, seed 1, the 32 other boards of the scratch bench (oc25 runs
+into the time limit either way). 22 boards keep open connections and findings; of those
+with a change: duo 1 and 0 findings, fine_pitch_mixed 1 open with 2 findings and none of
+either, ulx3s 168 and 169 open with 1 and 0 findings, orangecrab_ext_pll 167 and 169 open
+with 136 and 123 findings; ledctl 0 and 7 findings, haasoscope 0 and 3 findings, both with
+the same open connections; kit-dev-coldfire 186 and 275 vias. One seed: the two boards with
+new findings are the ones to look at before the package can be the default.
+
+### The cut at a via only where the via cannot give way
+
+Three seeds of the boards with a change, `GB_FLIP_VIAS` alone: ledctl and haasoscope have
+their findings in one seed of three, kit-dev-coldfire sets 825 vias instead of 562 with no
+finding either way. In the open a via gives way in the relaxation and makes the room the cut
+counts as short; between the balls of a field it cannot. So the cut counts only at a via in a
+ball field or within a pitch of it. ledctl, haasoscope and kit-dev-coldfire are then as
+without the switch, and a board without a ball field is not touched by any switch of the
+package. With the whole package, seeds 1 and 2: glasgow_fab 3 open and the keep-out findings
+alone, glasgow_loc 32 open and 14 findings (33 and 4 with the cut everywhere; at the
+dog-bone places only: 29 and 75), ulx3s_fab 4 open and no finding.
+OrangeCrab in the plain setup (stripped, planes on In1 and In4, no pairs, no fill, seed 1),
+vertices alone and the package: 669 and 668 of 733 routed, 5 and 2 RAM connections open,
+26 and 22 open ends at U3, 0 and 3 findings, 1699 and 2206 s. The 15 quick hash runs are
+the same with the package on: none of them has a tight field.
+
+### The package is the default (2026-12-01)
+
+Decided by Daniel on the numbers above. `GB_DOG_VERTS`, `GB_FLIP_VIAS`, `GB_FIELD_PLAN` and
+`GB_FIELD_HOLD` are on unless set to `0`, `GB_FIELD_VIA` is 1; `GB_FIELD_HOLD` is a switch
+again, the limit by pins is gone. Of the 27 hash runs two change and are set anew on
+purpose, bga_dense and bga_escape (both with fewer vias and no open end, bga_dense without
+its findings); the other 25 are byte for byte the same. What it costs: glasgow_loc and
+ulx3s_fab leave connections open that were laid against the rules before. `GB_DOG_HOLD`
+stays an experiment, off.
+
+OrangeCrab with the package as it is now the default (the cut only at vias of a field), the
+setup of the original, seeds 1 to 3, DRC of KiCad 10: 737 of 741 routed, 5 open (three balls
+of U3 and one pin of a resistor array), no clearance finding in the own check or in KiCad's,
+1 pair gap and 8 skew findings, 493 vias (142 at U3), 960 s. The best run so far, and the
+same board for all three seeds: the seed has no effect here, which is to be looked into.
+

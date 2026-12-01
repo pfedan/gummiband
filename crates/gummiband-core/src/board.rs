@@ -168,6 +168,10 @@ pub struct RuleArea {
     /// the board.
     #[serde(default)]
     pub hole: Option<f64>,
+    /// The width a track may have in the area, below the least width of the board: the neck
+    /// of a connection with a pin in the area is the whole area, at this width.
+    #[serde(default)]
+    pub track: Option<f64>,
     /// What the area is for, in words for the report.
     pub why: String,
 }

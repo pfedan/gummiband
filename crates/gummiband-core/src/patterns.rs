@@ -368,17 +368,22 @@ pub fn escape_warnings(board: &Board) -> Vec<String> {
 pub struct FabStep {
     pub name: &'static str,
     pub clearance: f64,
+    /// The least track: track and space are one number at these steps.
+    pub track: f64,
     pub via: f64,
     pub drill: f64,
+    /// What copper keeps from a drill at this step, where the board asks more.
+    pub hole: f64,
 }
 
-/// What copper keeps from a drill at any fab step, in mm, where the board asks more.
+/// What copper keeps from a drill at the steps down to 3.5 mil, in mm, where the board asks
+/// more. The 3 mil step, with its drill of 0.15 mm, takes 0.15 mm.
 pub const STEP_HOLE: f64 = 0.2;
 
 impl FabStep {
     pub fn words(&self) -> String {
         format!(
-            "{} mm clearance, vias of {}/{} mm",
+            "{} mm track and clearance, vias of {}/{} mm",
             self.clearance, self.via, self.drill
         )
     }
@@ -388,26 +393,34 @@ pub const FAB_STEPS: [FabStep; 4] = [
     FabStep {
         name: "5mil",
         clearance: 0.127,
+        track: 0.127,
         via: 0.5,
         drill: 0.25,
+        hole: STEP_HOLE,
     },
     FabStep {
         name: "4mil",
         clearance: 0.1,
+        track: 0.1,
         via: 0.45,
         drill: 0.2,
+        hole: STEP_HOLE,
     },
     FabStep {
         name: "3.5mil",
         clearance: 0.09,
+        track: 0.09,
         via: 0.35,
         drill: 0.2,
+        hole: STEP_HOLE,
     },
     FabStep {
         name: "3mil",
         clearance: 0.075,
+        track: 0.075,
         via: 0.3,
         drill: 0.15,
+        hole: 0.15,
     },
 ];
 
@@ -438,9 +451,9 @@ impl TightField {
     pub fn fits(&self, board: &Board, s: &FabStep) -> bool {
         let c = s.clearance.min(self.c);
         let via = s.via.min(self.via);
-        self.gap + 1e-6 >= self.w + 2.0 * c
+        self.gap + 1e-6 >= s.track.min(self.w) + 2.0 * c
             && self.room + 1e-6 >= via + 2.0 * c
-            && self.room + 1e-6 >= s.drill + 2.0 * board.rules.hole_clearance.min(STEP_HOLE)
+            && self.room + 1e-6 >= s.drill + 2.0 * board.rules.hole_clearance.min(s.hole)
     }
 
     /// The mildest step the field can be left at.
@@ -536,7 +549,9 @@ pub fn field_rules(board: &Board, choice: &str) -> Result<Vec<crate::board::Rule
             rect: rect.grow(f.grid.pitch),
             clearance: (s.clearance < f.c).then_some(s.clearance),
             via: (s.via < f.via).then_some((s.via, s.drill)),
-            hole: (s.via < f.via && STEP_HOLE < board.rules.hole_clearance).then_some(STEP_HOLE),
+            hole: (s.via < f.via && s.hole < board.rules.hole_clearance).then_some(s.hole),
+            // only where the track of the class does not pass between two balls
+            track: (s.track < f.w && f.gap + 1e-6 < f.w + 2.0 * s.clearance.min(f.c)).then_some(s.track),
             why: format!(
                 "ball field {} ({} x {} at {:.2} mm pitch) is routed at the fab step {}: {} inside the area, where the board asks {} mm clearance and vias of {} mm",
                 f.grid.footprint,
@@ -1042,6 +1057,8 @@ mod tests {
         // in the area copper asks the clearance of the step and a via has its size
         let (inside, outside) = (pt(1.2, 1.2), pt(10.0, 10.0));
         assert_eq!(b.clearance_at(inside, 0.2), 0.2);
+        // a track of the class passes at the clearance of the step: the width stays
+        assert!(areas.iter().all(|a| a.track.is_none()));
         b.rule_areas = areas;
         b.settle_courtyard_rules();
         assert_eq!((b.clearance_at(inside, 0.2), b.clearance_at(outside, 0.2)), (0.1, 0.2));
@@ -1071,7 +1088,7 @@ mod tests {
         );
         assert!(w[0].contains("or as a via of 0.331 mm"), "{}", w[0]);
         assert!(
-            w[0].ends_with("the fab step 4mil fits (0.1 mm clearance, vias of 0.45/0.2 mm), and `--field-rules auto` routes the field alone at it"),
+            w[0].ends_with("the fab step 4mil fits (0.1 mm track and clearance, vias of 0.45/0.2 mm), and `--field-rules auto` routes the field alone at it"),
             "{}",
             w[0]
         );
