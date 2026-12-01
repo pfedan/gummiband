@@ -331,6 +331,7 @@ struct FieldBox {
     v: Point,
     su: (f64, f64),
     sv: (f64, f64),
+    pitch: f64,
     /// Nets with a ball that cannot leave on the layer of the field: third ring and deeper.
     deep: HashSet<NetId>,
     /// `GB_FIELD_PLAN`: per such net the places of its vias in the field (empty: no plan).
@@ -382,6 +383,7 @@ fn field_boxes(b: &Board, sites: &[crate::topo::Site], usable: &[u32], plan: boo
                 v,
                 su,
                 sv,
+                pitch: g.pitch,
                 deep,
                 plan,
             }
@@ -532,6 +534,8 @@ pub struct Router<'a> {
     field_boxes: Vec<FieldBox>,
     /// `GB_FIELD_HOLD`: the planned places of a field by site, as the vias they are kept for.
     field_held: FastMap<u32, (ViaInfo, Vec<u32>)>,
+    /// `GB_FLIP_VIAS`: per site, it lies in a ball field or within a pitch of one.
+    field_site: Vec<bool>,
     /// Per layer and edge: the length of the second diagonal where its place in the mesh lets
     /// it count ([`Router::flip_ends`] without the vias), infinite elsewhere.
     flip_len: Vec<Vec<[f64; 3]>>,
@@ -1008,6 +1012,7 @@ impl<'a> Router<'a> {
             cfg,
             field_boxes,
             field_held: FastMap::default(),
+            field_site: Vec::new(),
             cut_pair,
             cut_item,
             vert_clear,
@@ -1059,6 +1064,21 @@ impl<'a> Router<'a> {
             disc_planar: true,
             extra_discs: HashMap::new(),
         };
+        if knobs::FLIP_VIAS.on() {
+            let boxes = self::field_boxes(board, &r.sub.shared.sites, &[], false);
+            r.field_site = r
+                .sub
+                .shared
+                .sites
+                .iter()
+                .map(|s| {
+                    boxes.iter().any(|f| {
+                        let (x, y) = (s.p.dot(f.u), s.p.dot(f.v));
+                        x > f.su.0 - f.pitch && x < f.su.1 + f.pitch && y > f.sv.0 - f.pitch && y < f.sv.1 + f.pitch
+                    })
+                })
+                .collect();
+        }
         let hold: f64 = knobs::FIELD_HOLD.num();
         if hold > 0.0 {
             let mut pins_of: HashMap<NetId, usize> = HashMap::new();
@@ -5930,7 +5950,10 @@ impl<'a> Router<'a> {
                 if site == NONE {
                     self.fixed_vert[li].get(x as usize).copied().unwrap_or(false)
                 } else {
-                    self.vias.contains_key(&site)
+                    // (a via in a ball field has nowhere to go; one in the open
+                    // gives way in the relaxation, and a cut at it would count room as short
+                    // that is there)
+                    self.field_site.get(site as usize).copied().unwrap_or(false) && self.vias.contains_key(&site)
                 }
             };
             return (end(p) && end(q)).then_some([p, q]);
@@ -5999,7 +6022,13 @@ impl<'a> Router<'a> {
         let (p, q) = (apex(ta)?, apex(tb)?);
         let sites = knobs::FLIP_VIAS.on();
         let fixed = |x: u32| {
-            self.fixed_vert[li].get(x as usize).copied().unwrap_or(false) || (sites && m.vert_site[x as usize] != NONE)
+            self.fixed_vert[li].get(x as usize).copied().unwrap_or(false)
+                || (sites
+                    && self
+                        .field_site
+                        .get(m.vert_site[x as usize] as usize)
+                        .copied()
+                        .unwrap_or(false))
         };
         if !fixed(p) || !fixed(q) {
             return None;

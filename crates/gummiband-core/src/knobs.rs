@@ -477,7 +477,7 @@ knobs! {
     DOG_HOLD = "GB_DOG_HOLD", Experiment, Set, "off",
         "Relaxation: a via that stands on a dog-bone place of a ball field stays there.";
     FLIP_VIAS = "GB_FLIP_VIAS", Experiment, Set, "off",
-        "The second diagonal of two triangles counts as a cut between two vias too, and between a via and fixed copper: the room between two vias next to each other, which no edge of the mesh spans.";
+        "The second diagonal of two triangles counts as a cut at a via in a ball field too, against another such via or fixed copper: the room between two vias next to each other, which no edge of the mesh spans.";
     DOG_VERTS = "GB_DOG_VERTS", Experiment, Set, "off",
         "The dog-bone places of a ball field are vertices of every mesh from the start, so that the room between two vias next to each other is an edge of the mesh.";
     SEARCH_MARGIN = "GB_SEARCH_MARGIN", Experiment, Num, "0.01",

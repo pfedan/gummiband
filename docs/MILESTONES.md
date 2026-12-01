@@ -1557,3 +1557,15 @@ with 136 and 123 findings; ledctl 0 and 7 findings, haasoscope 0 and 3 findings,
 the same open connections; kit-dev-coldfire 186 and 275 vias. One seed: the two boards with
 new findings are the ones to look at before the package can be the default.
 
+### The cut at a via only where the via cannot give way
+
+Three seeds of the boards with a change, `GB_FLIP_VIAS` alone: ledctl and haasoscope have
+their findings in one seed of three, kit-dev-coldfire sets 825 vias instead of 562 with no
+finding either way. In the open a via gives way in the relaxation and makes the room the cut
+counts as short; between the balls of a field it cannot. So the cut counts only at a via in a
+ball field or within a pitch of it. ledctl, haasoscope and kit-dev-coldfire are then as
+without the switch, and a board without a ball field is not touched by any switch of the
+package. With the whole package, seeds 1 and 2: glasgow_fab 3 open and the keep-out findings
+alone, glasgow_loc 32 open and 14 findings (33 and 4 with the cut everywhere; at the
+dog-bone places only: 29 and 75), ulx3s_fab 4 open and no finding.
+
