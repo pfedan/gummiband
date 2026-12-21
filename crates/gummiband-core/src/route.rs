@@ -12,6 +12,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use crate::board::{Board, NetId, ObstacleKind};
+use crate::cow::CowVec;
 use crate::geom::{Point, Rect, Shape, orient, point_seg_dist, pt, segs_intersect};
 use crate::index::FastMap;
 use crate::knobs;
@@ -343,9 +344,9 @@ pub struct Router<'a> {
     /// it count ([`Router::flip_ends`] without the vias), infinite elsewhere.
     flip_len: Vec<Vec<[f64; 3]>>,
     /// [layer][edge] -> segment ids ordered from edges[e][0] to edges[e][1]
-    pub cross: Vec<Vec<Vec<u32>>>,
+    pub cross: Vec<CowVec<Vec<u32>>>,
     /// [layer][triangle] -> chords
-    pub(crate) chords: Vec<Vec<Vec<Chord>>>,
+    pub(crate) chords: Vec<CowVec<Vec<Chord>>>,
     pub segs: Vec<Option<Seg>>,
     /// Placed vias by site id.
     pub vias: FastMap<u32, ViaInfo>,
@@ -822,8 +823,16 @@ impl<'a> Router<'a> {
                 })
                 .collect(),
             flip_len: Vec::new(),
-            cross: sub.m.iter().map(|m| vec![Vec::new(); m.edges.len()]).collect(),
-            chords: sub.m.iter().map(|m| vec![Vec::new(); m.tris.len()]).collect(),
+            cross: sub
+                .m
+                .iter()
+                .map(|m| m.edges.iter().map(|_| Vec::new()).collect())
+                .collect(),
+            chords: sub
+                .m
+                .iter()
+                .map(|m| m.tris.iter().map(|_| Vec::new()).collect())
+                .collect(),
             segs: Vec::new(),
             vias: FastMap::default(),
             via_cells: FastMap::default(),
@@ -2420,9 +2429,9 @@ impl<'a> Router<'a> {
             let old_edges = self.m(li).tri_edges[t as usize];
             let (_, x) = self.sub.m[li].split(t, site, p, &shared.sites);
             let ne = self.m(li).edges.len();
-            self.cross[li].resize(ne, Vec::new());
+            self.cross[li].grow_to(ne, Vec::new());
             let nt = self.m(li).tris.len();
-            self.chords[li].resize(nt, Vec::new());
+            self.chords[li].grow_to(nt, Vec::new());
             // the second diagonals at the old edges and the new ones
             let known = self.flip_len[li].len();
             self.flip_len[li].resize(ne, [f64::INFINITY, 0.0, 0.0]);

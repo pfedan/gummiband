@@ -9,6 +9,8 @@
 //! that brings too many shorts for now starts such a branch as well. At the end the copper gets
 //! some air.
 
+use rayon::prelude::*;
+
 use crate::board::Board;
 use crate::geom::{Point, Rect};
 use crate::index::FastMap;
@@ -17,7 +19,7 @@ use crate::math;
 use crate::realize::{Geometry, Track, Via};
 use crate::route::{End, Goal, Router, seg_param_intersection};
 use crate::topo::Substrate;
-use crate::{Candidate, Genome, Rng, Search, SearchConfig, candidate, check, relax};
+use crate::{Candidate, OPEN_END_PHASE, Rng, Search, SearchConfig, candidate, check, relax};
 
 /// The result so far: its topology and its relaxed geometry.
 #[derive(Clone)]
@@ -46,6 +48,18 @@ struct Move {
     aim: Option<Aim>,
     /// The via price it drew, for [`Bandit`].
     arm: Option<usize>,
+    /// What it was drawn for, for [`Focus`].
+    target: Target,
+}
+
+/// What a move was drawn for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Target {
+    /// A clearance spot.
+    Spot(Point),
+    /// An open connection, or an expensive one.
+    Conn(usize),
+    None,
 }
 
 /// A move that gets an open connection through: what lies on its way goes, the connection is
@@ -74,61 +88,49 @@ fn shuffle<T>(v: &mut [T], rng: &mut Rng) {
 }
 
 /// The spot of a mutant: a clearance problem or an expensive connection.
-fn spot(s: &State, rng: &mut Rng) -> (Point, bool) {
+fn spot(s: &State, focus: &Focus, rng: &mut Rng) -> (Point, Target) {
     let r = &s.router;
     let hot = &s.cand.hot;
     let shorts = s.cand.stats.shorts.unwrap_or(0).min(hot.len());
     let roll = rng.unit();
-    if ideas().spot_fade {
-        // a spot that resisted many moves gets fewer: the others go to vias and length
-        let fade = spot_fade();
-        let w: Vec<f64> = hot.iter().map(|&p| fade.weight(p)).collect();
-        let most = |n: usize| w[..n].iter().copied().fold(0.0, f64::max);
-        let draw = |n: usize, rng: &mut Rng| {
-            let mut at = rng.unit() * w[..n].iter().sum::<f64>();
-            (0..n)
-                .find(|&i| {
-                    at -= w[i];
-                    at <= 0.0
-                })
-                .unwrap_or(n - 1)
-        };
-        if shorts > 0 && roll < 0.4 * most(shorts) {
-            return (hot[draw(shorts, rng)], true);
-        }
-        if !hot.is_empty() && roll < 0.8 * most(hot.len()) {
-            return (hot[draw(hot.len(), rng)], true);
-        }
-    } else {
-        if shorts > 0 && roll < 0.4 {
-            return (hot[(rng.next() % shorts as u64) as usize], true);
-        }
-        if !hot.is_empty() && roll < 0.8 {
-            return (hot[(rng.next() % hot.len() as u64) as usize], true);
-        }
+    // a spot that resisted many moves gets fewer: the others go to vias and length
+    let w: Vec<f64> = hot.iter().map(|&p| focus.spot(p)).collect();
+    let most = |n: usize| w[..n].iter().copied().fold(0.0, f64::max);
+    if shorts > 0 && roll < 0.4 * most(shorts) {
+        let at = hot[draw(&w[..shorts], rng)];
+        return (at, Target::Spot(at));
+    }
+    if !hot.is_empty() && roll < 0.8 * most(hot.len()) {
+        let at = hot[draw(&w, rng)];
+        return (at, Target::Spot(at));
     }
     // a connection with vias or a long way counts for more
-    let weight = |ci: usize| 1.0 + r.conn_vias[ci].len() as f64 * 8.0 + s.places[ci].len() as f64 * 0.1;
-    let total: f64 = (0..r.conns.len()).map(weight).sum();
-    let mut at = rng.unit() * total;
-    let mut ci = 0;
-    for c in 0..r.conns.len() {
-        at -= weight(c);
-        ci = c;
-        if at <= 0.0 {
-            break;
-        }
-    }
+    let weight =
+        |ci: usize| (1.0 + r.conn_vias[ci].len() as f64 * 8.0 + s.places[ci].len() as f64 * 0.1) * focus.conn(ci);
+    let w: Vec<f64> = (0..r.conns.len()).map(weight).collect();
+    let ci = draw(&w, rng);
     let p = &s.places[ci];
-    (p[(rng.next() % p.len() as u64) as usize], false)
+    (p[(rng.next() % p.len() as u64) as usize], Target::Conn(ci))
+}
+
+/// An index drawn with these weights.
+fn draw(w: &[f64], rng: &mut Rng) -> usize {
+    let mut at = rng.unit() * w.iter().sum::<f64>();
+    w.iter()
+        .position(|x| {
+            at -= x;
+            at <= 0.0
+        })
+        .unwrap_or(w.len() - 1)
 }
 
 /// A move for an open connection of `s`. The bolder, the more goes around its way, the less
 /// running into something costs and the longer the chain of connections that clear their way.
-fn aim(s: &State, bold: usize, rng: &mut Rng) -> Move {
+fn aim(s: &State, bold: usize, focus: &Focus, rng: &mut Rng) -> Move {
     let r = &s.router;
     let open = r.unrouted();
-    let ci = open[(rng.next() % open.len() as u64) as usize];
+    let w: Vec<f64> = open.iter().map(|&ci| focus.open(ci)).collect();
+    let ci = open[draw(&w, rng)];
     let boldness = bold as f64;
     let factor = [0.5, 0.7, 1.0, 1.0, 1.4][(rng.next() % 5) as usize];
     Move {
@@ -146,18 +148,22 @@ fn aim(s: &State, bold: usize, rng: &mut Rng) -> Move {
             improve: false,
         }),
         arm: None,
+        target: Target::Conn(ci),
     }
 }
 
 /// A move for `s`. The longer nothing helped, the more it takes out.
-fn pick(s: &State, stale: usize, boldness: usize, bandit: Option<&Bandit>, rng: &mut Rng) -> Move {
-    if !s.router.unrouted().is_empty() && rng.unit() < 0.5 {
-        return aim(s, boldness, rng);
+fn pick(s: &State, stale: usize, boldness: usize, bandit: Option<&Bandit>, focus: &Focus, rng: &mut Rng) -> Move {
+    // half of the moves for what is open, fewer once many of them came to nothing
+    let open = s.router.unrouted();
+    let most = open.iter().map(|&ci| focus.open(ci)).fold(0.0, f64::max);
+    if !open.is_empty() && rng.unit() < 0.5 * most {
+        return aim(s, boldness, focus, rng);
     }
     let ideas = ideas();
     if ideas.aim_cost > 0.0
         && rng.unit() < ideas.aim_cost
-        && let Some(m) = aim_at_cost(s, boldness, rng)
+        && let Some(m) = aim_at_cost(s, boldness, focus, rng)
     {
         return m;
     }
@@ -167,7 +173,8 @@ fn pick(s: &State, stale: usize, boldness: usize, bandit: Option<&Bandit>, rng: 
     {
         return m;
     }
-    let (at, hot) = spot(s, rng);
+    let (at, target) = spot(s, focus, rng);
+    let hot = matches!(target, Target::Spot(_));
     let r = &s.router;
     let reach = 0.4 + rng.unit() * (1.0 + stale as f64 * 0.05).min(5.0);
     let most = 2 + (stale / 8).min(10) as u64;
@@ -194,6 +201,7 @@ fn pick(s: &State, stale: usize, boldness: usize, bandit: Option<&Bandit>, rng: 
         hot: hot.then(|| (at, 0.05 + 0.25 * rng.unit())),
         aim: None,
         arm,
+        target,
     }
 }
 
@@ -246,16 +254,17 @@ fn row_move(s: &State, rng: &mut Rng) -> Option<Move> {
         hot: None,
         aim: None,
         arm: None,
+        target: Target::None,
     })
 }
 
 /// A bold move for a side branch: a way for an open connection, while there are any, or a whole
 /// area, more of it with every branch that failed.
-fn bold(s: &State, level: usize, rng: &mut Rng) -> Move {
+fn bold(s: &State, level: usize, focus: &Focus, rng: &mut Rng) -> Move {
     if !s.router.unrouted().is_empty() && rng.unit() < ideas().bold_aim {
-        return aim(s, 1 + level, rng);
+        return aim(s, 1 + level, focus, rng);
     }
-    let (at, _) = spot(s, rng);
+    let (at, _) = spot(s, focus, rng);
     let r = &s.router;
     // from a handful up to a quarter of the board, whatever its size
     let quarter = (r.conns.len() / 4).max(6);
@@ -274,6 +283,7 @@ fn bold(s: &State, level: usize, rng: &mut Rng) -> Move {
         hot: None,
         aim: None,
         arm: None,
+        target: Target::None,
     }
 }
 
@@ -651,97 +661,130 @@ fn clear_ways(r: &mut Router, aim: &Aim, conns: &mut Vec<usize>, lost: &mut Vec<
     }
 }
 
-/// Moves a lane of a generation may make, per mutant it needs.
-const TRIES: usize = 4;
+/// `n` moves from `make`, in order, and the mutants they come to, on all cores.
+fn generation_of<'a>(
+    n: usize,
+    make: &mut dyn FnMut(usize) -> Move,
+    eval: &(dyn Fn(usize, &Move) -> Option<State<'a>> + Sync),
+) -> Vec<(Move, Option<State<'a>>)> {
+    let moves: Vec<Move> = (0..n).map(make).collect();
+    moves
+        .into_par_iter()
+        .with_max_len(1)
+        .enumerate()
+        .map(|(i, m)| {
+            let c = eval(i, &m);
+            (m, c)
+        })
+        .collect()
+}
 
-/// The mutant of a move of lane `l`, given whether it is still needed.
-type Eval<'e, 'a> = dyn Fn(usize, &Move, &dyn Fn() -> bool) -> Option<State<'a>> + Sync + 'e;
+/// Make the move `mv` on `r`, a copy of the router of `s` or one on which other moves were made
+/// since, away from this one. What it laid again, or none where it comes to nothing.
+fn lay(s: &State, r: &mut Router, mv: &Move, tr: &mut Trace) -> Option<Vec<usize>> {
+    let normal = (r.cfg.via_cost, r.cfg.hotspots.clone());
+    let mut conns = mv.conns.clone();
+    if let Some(aim) = &mv.aim {
+        conns = vec![aim.ci];
+        if aim.improve {
+            // its own way and the vias it shares must not stand in the way it looks for
+            with_shared_vias(r, &mut conns, 0);
+            for &ci in &conns {
+                r.rip_up(ci);
+            }
+        }
+        tr.why = "no way";
+        conns.extend(around_way(r, s, aim)?);
+    }
+    with_shared_vias(r, &mut conns, 0);
+    for &ci in &conns {
+        r.rip_up(ci);
+    }
+    r.cfg.via_cost = mv.via_cost;
+    if let Some(h) = mv.hot {
+        r.cfg.hotspots = std::sync::Arc::new(vec![h]);
+    }
+    let rest = match &mv.aim {
+        Some(aim) => {
+            if !lay_open(r, aim) {
+                tr.why = "not laid";
+                return None;
+            }
+            1
+        }
+        None => 0,
+    };
+    let mut lost: Vec<usize> = conns[rest..].iter().copied().filter(|&ci| !r.route_one(ci)).collect();
+    (r.cfg.via_cost, r.cfg.hotspots) = normal;
+    lost.retain(|&ci| !r.route_one(ci));
+    if let Some(aim) = &mv.aim {
+        clear_ways(r, aim, &mut conns, &mut lost);
+    }
+    // what lost the track it ended on on the way
+    for ci in std::mem::take(&mut r.torn) {
+        if r.conn_segs[ci].is_empty() {
+            if !conns.contains(&ci) {
+                conns.push(ci);
+            }
+            r.route_one(ci);
+        }
+    }
+    Some(conns)
+}
 
-/// The mutants of a generation, in lanes that need `want[l]` mutants each. The moves of a lane come
-/// one by one from `make(l)` and run on all threads; a move that comes to nothing makes room for
-/// the next one of its lane at once, until every lane has its mutants or has made `TRIES` moves per
-/// mutant. The first ones in the order of the moves count, not those that are done first, so the
-/// result does not depend on the threads or the timing. A move behind them that still runs learns
-/// from `go_on` that it is not needed any more.
-fn first_through<'a, const N: usize>(
-    want: [usize; N],
-    make: &mut (dyn FnMut(usize) -> Move + Send),
-    eval: &Eval<'_, 'a>,
-) -> [Vec<(Move, Option<State<'a>>)>; N] {
-    struct Lane<'a> {
-        want: usize,
-        /// Per move, once it is done: the move and its mutant, None if it came to nothing.
-        done: Vec<Option<(Move, Option<State<'a>>)>>,
-        through: usize,
-        running: usize,
-    }
-    impl Lane<'_> {
-        fn open(&self) -> bool {
-            self.through < self.want && self.done.len() < self.want * TRIES
-        }
-        /// Mutants still missing if all that run come through.
-        fn need(&self) -> isize {
-            self.want as isize - (self.through + self.running) as isize
-        }
-        /// Whether the move at `i` can still be one of the first that come through.
-        fn needed(&self, i: usize) -> bool {
-            self.done[..i]
-                .iter()
-                .filter(|d| matches!(d, Some((_, Some(_)))))
-                .count()
-                < self.want
-        }
-    }
-    let state = std::sync::Mutex::new((
-        make,
-        want.map(|want| Lane {
-            want,
-            done: Vec::new(),
-            through: 0,
-            running: 0,
-        }),
-    ));
-    rayon::broadcast(|_| {
-        loop {
-            let (l, i, m) = {
-                let mut g = state.lock().unwrap();
-                let (make, lanes) = &mut *g;
-                // the lane that lacks the most; once all that is missing runs, the next moves
-                // start ahead, in case one fails
-                let Some(l) = (0..N)
-                    .filter(|&l| lanes[l].open())
-                    .max_by_key(|&l| (lanes[l].need(), N - l))
-                else {
-                    break;
-                };
-                let lane = &mut lanes[l];
-                lane.done.push(None);
-                lane.running += 1;
-                (l, lane.done.len() - 1, make(l))
-            };
-            let go_on = || state.lock().unwrap().1[l].needed(i);
-            let c = eval(l, &m, &go_on);
-            let mut g = state.lock().unwrap();
-            let lane = &mut g.1[l];
-            lane.running -= 1;
-            lane.through += c.is_some() as usize;
-            lane.done[i] = Some((m, c));
-        }
-    });
-    let (_, lanes) = state.into_inner().unwrap();
-    lanes.map(|lane| {
-        let mut through = 0;
-        lane.done
-            .into_iter()
-            .map_while(|d| {
-                (through < lane.want).then(|| {
-                    let (m, c) = d.expect("every move is done");
-                    through += c.is_some() as usize;
-                    (m, c)
-                })
-            })
-            .collect()
+/// Connections with a way in `r`.
+fn laid(r: &Router) -> usize {
+    r.conn_segs.iter().filter(|c| !c.is_empty()).count()
+}
+
+/// A net of `conns` falls into more pieces in `r` than in `before`.
+fn splits_more(before: &Router, r: &Router, conns: &[usize]) -> bool {
+    conns.iter().any(|&ci| {
+        let net = r.conns[ci].net;
+        r.net_splits(net) > before.net_splits(net)
     })
+}
+
+/// The result with the topology `r`, in which `conns` were laid again since `s`: the rest lies
+/// as in `s`, the new copper is relaxed. None if a track ends on nothing or `go_on` says stop.
+#[allow(clippy::too_many_arguments)]
+fn settled<'a>(
+    board: &'a Board,
+    sub: &Substrate,
+    s: &State<'a>,
+    r: Router<'a>,
+    conns: &[usize],
+    relax_cfg: &relax::RelaxConfig,
+    generation: usize,
+    go_on: &dyn Fn() -> bool,
+    tr: &mut Trace,
+) -> Option<State<'a>> {
+    let routed = laid(&r);
+    let (fresh, segs, sites) = r.tagged_from(s.router.segs.len() as u32);
+    let (mut geo, segs, sites) = warm_start(s, &r, fresh, &segs, &sites);
+    let relaxed = relax::relax_while(board, sub, &mut geo, relax_cfg, go_on);
+    tr.mark(2);
+    if !relaxed {
+        tr.why = "stopped";
+        return None;
+    }
+    let mut cand = candidate(board, &r, geo, routed, s.cand.cfg.clone(), generation);
+    judge(board, &mut cand);
+    tr.mark(3);
+    let nets: Vec<u32> = conns.iter().map(|&ci| r.conns[ci].net).collect();
+    if !loose_ends(board, &cand.geo, &nets).is_empty() {
+        tr.why = "loose";
+        return None;
+    }
+    let mut next = State {
+        router: r,
+        cand,
+        segs,
+        sites,
+        places: Vec::new(),
+    };
+    next.locate();
+    Some(next)
 }
 
 /// [`mutant`], and in `tr` what became of it.
@@ -762,58 +805,12 @@ fn mutant_traced<'a>(
         return None;
     }
     if !go_on() {
-        tr.why = "late";
+        tr.why = "stopped";
         return None;
     }
     let mut r = s.router.clone();
-    let normal = (r.cfg.via_cost, r.cfg.hotspots.clone());
-    let mut conns = mv.conns.clone();
-    if let Some(aim) = &mv.aim {
-        conns = vec![aim.ci];
-        if aim.improve {
-            // its own way and the vias it shares must not stand in the way it looks for
-            with_shared_vias(&r, &mut conns, 0);
-            for &ci in &conns {
-                r.rip_up(ci);
-            }
-        }
-        tr.why = "no way";
-        conns.extend(around_way(&mut r, s, aim)?);
-    }
-    with_shared_vias(&r, &mut conns, 0);
-    for &ci in &conns {
-        r.rip_up(ci);
-    }
-    r.cfg.via_cost = mv.via_cost;
-    if let Some(h) = mv.hot {
-        r.cfg.hotspots = std::sync::Arc::new(vec![h]);
-    }
-    let rest = match &mv.aim {
-        Some(aim) => {
-            if !lay_open(&mut r, aim) {
-                tr.why = "not laid";
-                return None;
-            }
-            1
-        }
-        None => 0,
-    };
-    let mut lost: Vec<usize> = conns[rest..].iter().copied().filter(|&ci| !r.route_one(ci)).collect();
-    (r.cfg.via_cost, r.cfg.hotspots) = normal;
-    lost.retain(|&ci| !r.route_one(ci));
-    if let Some(aim) = &mv.aim {
-        clear_ways(&mut r, aim, &mut conns, &mut lost);
-    }
-    // what lost the track it ended on on the way
-    for ci in std::mem::take(&mut r.torn) {
-        if r.conn_segs[ci].is_empty() {
-            if !conns.contains(&ci) {
-                conns.push(ci);
-            }
-            r.route_one(ci);
-        }
-    }
-    let routed = r.conn_segs.iter().filter(|c| !c.is_empty()).count();
+    let conns = lay(s, &mut r, mv, tr)?;
+    let routed = laid(&r);
     if tr.on {
         tr.ripped = conns.len();
         tr.routed = routed as i64 - s.cand.stats.routed as i64;
@@ -835,10 +832,7 @@ fn mutant_traced<'a>(
         tr.why = "same";
         return None;
     }
-    if conns.iter().any(|&ci| {
-        let net = r.conns[ci].net;
-        r.net_splits(net) > s.router.net_splits(net)
-    }) {
+    if splits_more(&s.router, &r, &conns) {
         tr.why = "split";
         return None;
     }
@@ -850,56 +844,19 @@ fn mutant_traced<'a>(
         tr.why = "pruned";
         return None;
     }
-    if !go_on() {
-        tr.why = "late";
-        return None;
-    }
     tr.mark(1);
-    let (fresh, segs, sites) = r.tagged_from(s.router.segs.len() as u32);
-    let (mut geo, segs, sites) = warm_start(s, &r, fresh, &segs, &sites);
-    let relaxed = if ideas().window > 0.0 {
-        relax_window(board, sub, &mut geo, relax_cfg, go_on, ideas().window)
-    } else {
-        relax::relax_while(board, sub, &mut geo, relax_cfg, go_on)
-    };
-    tr.mark(2);
-    if !relaxed || !go_on() {
-        tr.why = "stopped";
-        return None;
-    }
-    let mut cand = candidate(board, &r, geo, routed, s.cand.cfg.clone(), generation);
-    judge(board, &mut cand);
-    tr.mark(3);
-    if !loose_ends(
-        board,
-        &cand.geo,
-        &conns.iter().map(|&ci| r.conns[ci].net).collect::<Vec<_>>(),
-    )
-    .is_empty()
-    {
-        tr.why = "loose";
-        return None;
-    }
+    let next = settled(board, sub, s, r, &conns, relax_cfg, generation, go_on, tr)?;
     if tr.on {
         tr.why = "done";
-        tr.cost = open_cost(&cand) - open_cost(&s.cand);
-        tr.flaw = cand.flaw - s.cand.flaw;
-        tr.length = cand.stats.length - s.cand.stats.length;
-        tr.won = better(&cand, &s.cand);
+        tr.cost = open_cost(&next.cand) - open_cost(&s.cand);
+        tr.flaw = next.cand.flaw - s.cand.flaw;
+        tr.length = next.cand.stats.length - s.cand.stats.length;
+        tr.won = better(&next.cand, &s.cand);
     }
-    let mut next = State {
-        router: r,
-        cand,
-        segs,
-        sites,
-        places: Vec::new(),
-    };
-    next.locate();
     Some(next)
 }
 
-/// `go_on` tells a mutant whether it is still needed: a generation may have all it needs before
-/// the mutant is done, then it stops, also in the middle of its relaxation.
+/// `go_on` stops a mutant, also in the middle of its relaxation: the search was stopped.
 #[allow(clippy::too_many_arguments)]
 fn mutant<'a>(
     board: &'a Board,
@@ -1318,14 +1275,9 @@ pub(crate) fn give_air(board: &Board, sub: &Substrate, best: &Candidate, air: f6
     better_or_same(&c, &before).then_some(c)
 }
 
-/// The router state of `c`, whose run is repeated, and its geometry tagged. None if the run does
-/// not come out the same way.
-fn rebuild<'a>(board: &'a Board, sub: &Substrate, c: &Candidate) -> Option<State<'a>> {
-    let mut r = Router::new(board, sub, c.cfg.clone());
-    r.plan();
-    let genome: Genome = c.order.iter().enumerate().map(|(i, &k)| (k, i as f64)).collect();
-    r.reorder(|x| genome.get(&(x.net, x.from)).copied().unwrap_or(f64::MAX));
-    r.run();
+/// The state of the search on the relaxed candidate `c` of the run that left the router `r`.
+/// None if the copper of `c` is not that of the router, track by track.
+fn taken_up<'a>(board: &'a Board, mut r: Router<'a>, c: &Candidate) -> Option<State<'a>> {
     r.cfg.hotspots = Default::default();
     r.cfg.taps = true;
     let (fresh, segs, sites) = if r.soft_on {
@@ -1429,13 +1381,18 @@ fn loose_ends(board: &Board, geo: &Geometry, nets: &[u32]) -> Vec<String> {
     out
 }
 
-/// Mutate `start` until the search is stopped and return the best result.
+/// The local search: lays small parts of `start` again, on the router `router` its run left, and
+/// keeps what is better. It makes `rounds` rounds of moves, as many as the board is large, so
+/// the result does not depend on the machine; an open ended search then goes on until it is
+/// stopped. Returns the best result and others worth a look.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn run(
     board: &Board,
     sub: &Substrate,
     search: &SearchConfig,
     start: Candidate,
-    first: usize,
+    router: Router,
+    rounds: usize,
     rng: &mut Rng,
     on_better: &mut dyn FnMut(&Candidate, usize),
 ) -> (Candidate, Vec<Candidate>) {
@@ -1443,15 +1400,14 @@ pub(crate) fn run(
         search.open_via_cost.max(0.0).to_bits(),
         std::sync::atomic::Ordering::Relaxed,
     );
-    let Some(mut best) = rebuild(board, sub, &start) else {
-        eprintln!("open end: the run does not repeat, nothing to improve on");
+    let Some(mut best) = taken_up(board, router, &start) else {
+        eprintln!("local search: the copper is not that of the run, nothing to improve on");
         return (start, Vec::new());
     };
-    // GB_OPEN_POP: mutants per generation, by default the size of the portfolio
-    let pop = knobs::OPEN_POP
-        .get()
-        .unwrap_or(search.population.max(1) as f64)
-        .max(1.0) as usize;
+    let moves = knobs::OPEN_POP.num::<usize>().max(1);
+    let per_round = (best.router.conns.len() as f64 * knobs::LOCAL_WORK.num::<f64>() / moves as f64).ceil() as usize;
+    let budget = rounds * per_round;
+    let open = search.open_end.is_some();
     let local = relax::RelaxConfig {
         iterations: knobs::LOCAL_IT.num::<f64>() as usize,
         via_edge: true,
@@ -1468,28 +1424,34 @@ pub(crate) fn run(
     front.offer(&best.cand, &best.cand);
     let mut mark = Mark::of(&best.cand);
     let mut stale = 0;
-    let mut generation = first;
+    let mut generation = 0;
     // a side branch and the generations it has left; every one that fails makes the next bolder
     let branch_after = knobs::BRANCH_AFTER.num::<f64>() as usize;
     let branch_life = knobs::BRANCH_LIFE.num::<f64>() as usize;
     let mut side: Option<(State, usize)> = None;
     let mut level = 0;
     let mut bandit = Bandit::new();
+    let mut focus = Focus::new(best.router.conns.len());
     let ideas = *ideas();
     // benchmarks: a fixed number of generations instead of a stop from outside
-    let limit = knobs::OPEN_GENERATIONS.get().unwrap_or(f64::INFINITY);
-    while !search.stopped() && ((generation - first) as f64) < limit {
+    let limit = budget as f64 + knobs::OPEN_GENERATIONS.get().unwrap_or(f64::INFINITY);
+    let go_on = || !search.stopped();
+    while !search.stopped() && (generation < budget || open && (generation as f64) < limit) {
+        if generation == budget {
+            // tells a front end that the normal search is over (a time budget starts here)
+            search.report(OPEN_END_PHASE, &best.cand);
+        }
         generation += 1;
         if side.is_none() && stale >= branch_after {
             let floor = best.cand.stats.routed.saturating_sub(2);
-            let mut moves = Rng(rng.next());
-            let [starts] = first_through([pop], &mut |_| bold(&best, level, &mut moves), &|_, m, go_on| {
-                mutant(board, sub, &best, m, &local, generation, floor, go_on)
+            let mut lane = Rng(rng.next());
+            let starts = generation_of(moves, &mut |_| bold(&best, level, &focus, &mut lane), &|_, m| {
+                mutant(board, sub, &best, m, &local, generation, floor, &go_on)
             });
             if log {
                 let made = starts.iter().filter(|(_, s)| s.is_some()).count();
                 eprintln!(
-                    "open {generation}: side branch start at level {level}: {made} of {pop} moves came to a mutant"
+                    "open {generation}: side branch start at level {level}: {made} of {moves} moves came to a mutant"
                 );
             }
             side = starts
@@ -1501,28 +1463,31 @@ pub(crate) fn run(
                 level += 1;
             }
         }
-        // half of the mutants for the side branch, if there is one; each lane its own moves
-        let shared = if side.is_some() { pop / 2 } else { 0 };
+        // a third of the moves for the side branch, if there is one; each lane its own moves
+        let shared = if side.is_some() { moves / 3 } else { 0 };
         let mut lanes = [Rng(rng.next()), Rng(rng.next())];
-        let [on_side, on_best] = first_through(
-            [shared, pop - shared],
-            &mut |lane| match (lane, &side) {
-                (0, Some((s, _))) => pick(s, 0, level, Some(&bandit), &mut lanes[0]),
-                _ => pick(&best, stale, stale / 16, Some(&bandit), &mut lanes[1]),
+        let next: Vec<(bool, Move, Option<State>)> = generation_of(
+            moves,
+            &mut |i| match &side {
+                Some((s, _)) if i < shared => pick(s, 0, level, Some(&bandit), &focus, &mut lanes[0]),
+                _ => pick(&best, stale, stale / 16, Some(&bandit), &focus, &mut lanes[1]),
             },
-            &|lane, m, go_on| {
-                let (from, floor) = match (lane, &side) {
-                    (0, Some((s, _))) => (s, s.cand.stats.routed),
+            &|i, m| {
+                let (from, floor) = match &side {
+                    Some((s, _)) if i < shared => (s, s.cand.stats.routed),
                     _ => (&best, best.cand.stats.routed),
                 };
-                mutant(board, sub, from, m, &local, generation, floor, go_on)
+                mutant(board, sub, from, m, &local, generation, floor, &go_on)
             },
-        );
-        let next: Vec<(bool, Move, Option<State>)> = on_side
-            .into_iter()
-            .map(|(m, c)| (true, m, c))
-            .chain(on_best.into_iter().map(|(m, c)| (false, m, c)))
-            .collect();
+        )
+        .into_iter()
+        .enumerate()
+        .map(|(i, (m, c))| (i < shared, m, c))
+        .collect();
+        if search.stopped() {
+            // half a generation is none
+            break;
+        }
         let tried = next.iter().filter(|n| n.2.is_some()).count();
         let aimed: Vec<_> = next.iter().filter(|n| n.1.aim.is_some()).collect();
         let laid = aimed.iter().filter(|n| n.2.is_some()).count();
@@ -1532,17 +1497,16 @@ pub(crate) fn run(
                 .is_some_and(|c| c.cand.stats.routed > parent.cand.stats.routed)
         });
         let (aimed, more) = (aimed.len(), more.count());
-        if ideas.bandit || ideas.aim_cost > 0.0 || ideas.prune || ideas.merge || ideas.window > 0.0 || ideas.spot_fade {
-            learn(
-                &ideas,
-                &mut bandit,
-                &next,
-                side.as_ref().map(|s| &s.0),
-                &best,
-                generation,
-                log,
-            );
-        }
+        learn(
+            &ideas,
+            &mut bandit,
+            &mut focus,
+            &next,
+            side.as_ref().map(|s| &s.0),
+            &best,
+            generation,
+            log,
+        );
         let mut wins = 0;
         // one more connection, at the price of shorts for now
         let mut promising: Option<State> = None;
@@ -1558,11 +1522,8 @@ pub(crate) fn run(
                     }
                     side.0 = c;
                 }
-            } else if ideas.merge && better(&c.cand, &best.cand) {
-                winners.push((m, c));
-                wins += 1;
             } else if better(&c.cand, &best.cand) {
-                best = c;
+                winners.push((m, c));
                 wins += 1;
             } else if c.cand.stats.routed > best.cand.stats.routed
                 && promising
@@ -1573,7 +1534,9 @@ pub(crate) fn run(
             }
         }
         if !winners.is_empty() {
-            best = merge_wins(board, sub, best, winners, &local, generation, log);
+            let before = best;
+            best = merge_wins(board, sub, &before, winners, &local, generation, log);
+            focus.changed(&before, &best);
         }
         if let Some(p) = promising.filter(|p| p.cand.stats.routed > best.cand.stats.routed)
             && side.as_ref().is_none_or(|s| better(&p.cand, &s.0.cand))
@@ -1594,7 +1557,7 @@ pub(crate) fn run(
             }
         }
         // now and then the whole board, also what has been asleep all the time
-        if generation % tighten_every == 0 {
+        if generation % tighten_every == 0 || generation == budget {
             if let Some(c) = clean_spots(board, sub, &best.cand, log) {
                 best.cand = c;
                 wins += 1;
@@ -1703,15 +1666,6 @@ struct Ideas {
     /// without clearance spots nearly every one of them looked hopeless, so no side branch started
     /// and the level climbed by one per generation.
     prune: bool,
-    /// `GB_MERGE`: the mutants of a generation that beat their parent in places apart from each
-    /// other all count, not only the best of them, see [`merge_wins`].
-    merge: bool,
-    /// `GB_WINDOW=mm`: a mutant relaxes only the copper that comes this near to its new copper,
-    /// see [`relax_window`] (0: the whole board).
-    window: f64,
-    /// `GB_SPOT_FADE`: a clearance spot that many moves failed to clear gets fewer moves, see
-    /// [`SpotFade`].
-    spot_fade: bool,
     /// `GB_BOLD_AIM=share`: that share of the bold moves that start a side branch aims at an open
     /// connection while there is one; the rest take a whole area (default 0.8).
     bold_aim: f64,
@@ -1729,9 +1683,6 @@ fn ideas() -> &'static Ideas {
         bandit: knobs::BANDIT.on(),
         aim_cost: knobs::AIM_COST.num(),
         prune: knobs::PRUNE.on(),
-        merge: knobs::MERGE.on(),
-        window: knobs::WINDOW.num(),
-        spot_fade: knobs::SPOT_FADE.on(),
         bold_aim: knobs::BOLD_AIM.num(),
         plane_hold: knobs::PLANE_HOLD.on(),
         plane_log: knobs::log(knobs::Log::Plane),
@@ -1741,61 +1692,89 @@ fn ideas() -> &'static Ideas {
 /// Mutants dropped by [`hopeless`], for the log.
 static PRUNED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// The moves at a clearance spot that came to nothing, by cells of half a millimetre, with a
-/// memory that fades. Four of five moves go to a spot while there is one; a spot that no move
-/// can clear (a wide track through a gap a few micrometres too narrow) would take them all for
-/// hours. Picks and outcomes run in the order of the moves, so the run stays the same run.
-#[derive(Default)]
-struct SpotFade {
-    fails: FastMap<(i64, i64), f64>,
+/// Where moves pay: the moves for a clearance spot (by cells of half a millimetre) and for a
+/// connection that came to nothing. What resisted many moves gets fewer, so that a spot no move
+/// can clear (a wide track through a gap a few micrometres too narrow) or a connection without a
+/// way does not take most of the time from what still gets better; on the duo controller one such
+/// spot took half of it. What lies next to a change starts afresh. Picks and outcomes run in the
+/// order of the moves, so the run stays the same run.
+struct Focus {
+    spots: FastMap<(i64, i64), f64>,
+    conns: Vec<f64>,
 }
 
-impl SpotFade {
+impl Focus {
     const CELL: f64 = 0.5;
-    /// Failures that halve the share of a spot.
-    const HALF: f64 = 8.0;
+    /// Failures that halve the share of a spot, of an open connection and of a routed one. An
+    /// open connection is worth the most, a routed one is one of many.
+    const SPOT: f64 = 8.0;
+    const OPEN: f64 = 16.0;
+    const CONN: f64 = 3.0;
+    /// What lies at most this far from a change starts afresh.
+    const NEAR: f64 = 2.0;
+
+    fn new(conns: usize) -> Focus {
+        Focus {
+            spots: FastMap::default(),
+            conns: vec![0.0; conns],
+        }
+    }
 
     fn key(p: Point) -> (i64, i64) {
         ((p.x / Self::CELL).floor() as i64, (p.y / Self::CELL).floor() as i64)
     }
 
-    /// The share of moves a spot at `p` keeps, 1 for a fresh one.
-    fn weight(&self, p: Point) -> f64 {
-        let (x, y) = Self::key(p);
-        let mut f = 0.0;
-        for dx in -1..=1 {
-            for dy in -1..=1 {
-                f += self.fails.get(&(x + dx, y + dy)).copied().unwrap_or(0.0);
-            }
-        }
-        1.0 / (1.0 + f / Self::HALF)
+    fn around((x, y): (i64, i64)) -> impl Iterator<Item = (i64, i64)> {
+        (-1..=1).flat_map(move |dx| (-1..=1).map(move |dy| (x + dx, y + dy)))
     }
 
-    fn learn(&mut self, p: Point, won: bool) {
-        let k = Self::key(p);
-        if won {
-            let (x, y) = k;
-            for dx in -1..=1 {
-                for dy in -1..=1 {
-                    self.fails.remove(&(x + dx, y + dy));
+    /// The share of moves a spot at `p` keeps, 1 for a fresh one.
+    fn spot(&self, p: Point) -> f64 {
+        let f: f64 = Self::around(Self::key(p)).filter_map(|k| self.spots.get(&k)).sum();
+        1.0 / (1.0 + f / Self::SPOT)
+    }
+
+    fn open(&self, ci: usize) -> f64 {
+        1.0 / (1.0 + self.conns[ci] / Self::OPEN)
+    }
+
+    fn conn(&self, ci: usize) -> f64 {
+        1.0 / (1.0 + self.conns[ci] / Self::CONN)
+    }
+
+    fn learn(&mut self, target: Target, won: bool) {
+        match (target, won) {
+            (Target::Spot(p), true) => {
+                for k in Self::around(Self::key(p)) {
+                    self.spots.remove(&k);
                 }
             }
-        } else {
-            *self.fails.entry(k).or_default() += 1.0;
+            (Target::Spot(p), false) => *self.spots.entry(Self::key(p)).or_default() += 1.0,
+            (Target::Conn(ci), won) => self.conns[ci] = if won { 0.0 } else { self.conns[ci] + 1.0 },
+            (Target::None, _) => {}
         }
     }
 
     fn fade(&mut self, by: f64) {
-        self.fails.retain(|_, f| {
+        self.spots.retain(|_, f| {
             *f *= by;
             *f > 0.05
         });
+        self.conns.iter_mut().for_each(|f| *f *= by);
     }
-}
 
-fn spot_fade() -> std::sync::MutexGuard<'static, SpotFade> {
-    static FADE: std::sync::OnceLock<std::sync::Mutex<SpotFade>> = std::sync::OnceLock::new();
-    FADE.get_or_init(Default::default).lock().unwrap()
+    /// `b` is the result after `a`: the connections next to what changed are worth a look again.
+    fn changed(&mut self, a: &State, b: &State) {
+        let zone: Vec<Point> = changed(a, b)
+            .into_iter()
+            .flat_map(|ci| a.places[ci].iter().chain(&b.places[ci]).copied())
+            .collect();
+        for (f, way) in self.conns.iter_mut().zip(&b.places) {
+            if *f > 0.0 && way.iter().any(|p| zone.iter().any(|q| q.dist(*p) < Self::NEAR)) {
+                *f *= 0.3;
+            }
+        }
+    }
 }
 
 /// What a via is worth in mm of track in the cost of a result (`RunStats::cost`: 2 per via,
@@ -1898,7 +1877,7 @@ fn polyline(p: &[Point]) -> f64 {
 /// cost that much (or, without vias, at about the normal price), through what is in the way at a
 /// price; if that way is cheaper than its own, what it runs into goes, the connection is laid
 /// first and the others after it, like an open connection. None if nothing costs extra.
-fn aim_at_cost(s: &State, bold: usize, rng: &mut Rng) -> Option<Move> {
+fn aim_at_cost(s: &State, bold: usize, focus: &Focus, rng: &mut Rng) -> Option<Move> {
     let r = &s.router;
     let excess: Vec<f64> = (0..r.conns.len())
         .map(|ci| {
@@ -1915,7 +1894,7 @@ fn aim_at_cost(s: &State, bold: usize, rng: &mut Rng) -> Option<Move> {
             };
             // through the middle of the edges even a straight track looks a little longer
             let detour = (polyline(p) - 1.25 * direct).max(0.0);
-            r.conn_vias[ci].len() as f64 * VIA_WORTH + detour
+            (r.conn_vias[ci].len() as f64 * VIA_WORTH + detour) * focus.conn(ci)
         })
         .collect();
     let total: f64 = excess.iter().sum();
@@ -1955,6 +1934,7 @@ fn aim_at_cost(s: &State, bold: usize, rng: &mut Rng) -> Option<Move> {
             improve: true,
         }),
         arm: None,
+        target: Target::Conn(ci),
     })
 }
 
@@ -1995,82 +1975,6 @@ fn hopeless(s: &State, r: &Router, conns: &[usize], routed: usize) -> bool {
         .map(|&ci| polyline(&s.places[ci]) - polyline(&r.conn_points(ci)))
         .sum();
     more * VIA_WORTH > gain.max(0.0) * 1.5 + 10.0
-}
-
-/// Relax `geo` as [`relax::relax_while`] does, but only with the copper that comes within
-/// `margin` of what is awake: the rest sleeps anyway, and a relaxation that sees the whole board
-/// pays for all of it in every round, however small the move. What it cannot see it cannot wake;
-/// if the awake copper comes too close to it, the check of the whole result says so.
-fn relax_window(
-    board: &Board,
-    sub: &Substrate,
-    geo: &mut Geometry,
-    cfg: &relax::RelaxConfig,
-    go_on: &dyn Fn() -> bool,
-    margin: f64,
-) -> bool {
-    use std::sync::atomic::Ordering::Relaxed;
-    // the cells of side `margin` that awake copper passes, with their neighbours: what has a point
-    // in one of them comes within two cells of it, what comes within one cell has one for sure
-    let cell = margin.max(0.5);
-    let key = |p: Point| ((p.x / cell).floor() as i64, (p.y / cell).floor() as i64);
-    let steps = |a: Point, b: Point| ((b - a).len() / (cell * 0.5)).ceil().max(1.0) as usize;
-    let mut near: std::collections::HashSet<(i64, i64)> = std::collections::HashSet::new();
-    let mut mark = |p: Point| {
-        let (x, y) = key(p);
-        for dx in -1..=1 {
-            for dy in -1..=1 {
-                near.insert((x + dx, y + dy));
-            }
-        }
-    };
-    for t in geo.tracks.iter().filter(|t| !t.resting) {
-        t.pts.iter().for_each(|&p| mark(p));
-        for w in t.pts.windows(2) {
-            let n = steps(w[0], w[1]);
-            (1..n).for_each(|k| mark(w[0] + (w[1] - w[0]) * (k as f64 / n as f64)));
-        }
-    }
-    for v in geo.vias.iter().filter(|v| !v.resting) {
-        mark(v.at);
-    }
-    WINDOW[0].fetch_add(1, Relaxed);
-    WINDOW[1].fetch_add(geo.tracks.len(), Relaxed);
-    if near.is_empty() {
-        WINDOW[2].fetch_add(geo.tracks.len(), Relaxed);
-        return relax::relax_while(board, sub, geo, cfg, go_on);
-    }
-    let comes_near = |pts: &[Point]| {
-        pts.iter().any(|&p| near.contains(&key(p)))
-            || pts.windows(2).any(|w| {
-                let n = steps(w[0], w[1]);
-                (1..n).any(|k| near.contains(&key(w[0] + (w[1] - w[0]) * (k as f64 / n as f64))))
-            })
-    };
-    let keep_t: Vec<usize> = (0..geo.tracks.len())
-        .filter(|&i| !geo.tracks[i].resting || comes_near(&geo.tracks[i].pts))
-        .collect();
-    let keep_v: Vec<usize> = (0..geo.vias.len())
-        .filter(|&i| !geo.vias[i].resting || near.contains(&key(geo.vias[i].at)))
-        .collect();
-    // most of the board in the window: nothing to win
-    if keep_t.len() * 10 > geo.tracks.len() * 8 {
-        WINDOW[2].fetch_add(geo.tracks.len(), Relaxed);
-        return relax::relax_while(board, sub, geo, cfg, go_on);
-    }
-    WINDOW[2].fetch_add(keep_t.len(), Relaxed);
-    let mut part = Geometry {
-        tracks: keep_t.iter().map(|&i| geo.tracks[i].clone()).collect(),
-        vias: keep_v.iter().map(|&i| geo.vias[i].clone()).collect(),
-    };
-    let ok = relax::relax_while(board, sub, &mut part, cfg, go_on);
-    for (t, &i) in part.tracks.into_iter().zip(&keep_t) {
-        geo.tracks[i] = t;
-    }
-    for (v, &i) in part.vias.into_iter().zip(&keep_v) {
-        geo.vias[i] = v;
-    }
-    ok
 }
 
 /// Where a track still comes too close to something at the end and the rules of its net class
@@ -2162,9 +2066,6 @@ fn elem_widths(t: &Track, e: &crate::realize::Elem) -> (Vec<(Point, Point, f64)>
     (chords, width)
 }
 
-/// For the log: relaxations through [`relax_window`], the tracks they had and those they relaxed.
-static WINDOW: [std::sync::atomic::AtomicUsize; 3] = [const { std::sync::atomic::AtomicUsize::new(0) }; 3];
-
 /// The route of connection `ci` in `r`: its vias and the edges of its segments.
 fn route_of(r: &Router, ci: usize) -> (Vec<u32>, Vec<(u8, Vec<u32>)>) {
     let path = r.conn_segs[ci]
@@ -2177,57 +2078,81 @@ fn route_of(r: &Router, ci: usize) -> (Vec<u32>, Vec<(u8, Vec<u32>)>) {
     (r.conn_vias[ci].clone(), path)
 }
 
-/// Most moves a generation replays on top of its best mutant.
-const MERGES: usize = 4;
+/// The connections that run another way in `b` than in `a`.
+fn changed(a: &State, b: &State) -> Vec<usize> {
+    (0..a.router.conns.len())
+        .filter(|&ci| route_of(&a.router, ci) != route_of(&b.router, ci))
+        .collect()
+}
 
-/// All mutants of a generation start from the same parent, and each one that beats the best so
-/// far replaces it: of four that win in four corners of the board only the best one stays, the
-/// other three improvements are lost. Here the best one stays, and the move of every other
-/// winner that changed other connections, away from what changed so far, is made once more on
-/// top of it; the result counts if it is better still.
+/// All mutants of a generation start from the same parent, and each one that beats it does so in
+/// its own corner of the board. The best one stays, and the moves of the others that changed
+/// other connections are made once more on its topology, one after the other, which takes a few
+/// milliseconds each; then all of the new copper is relaxed at once, in the time of one mutant.
+/// If that is no better, the better half of the moves has a try, and so on.
 fn merge_wins<'a>(
     board: &'a Board,
     sub: &Substrate,
-    parent: State<'a>,
+    parent: &State<'a>,
     mut winners: Vec<(Move, State<'a>)>,
     cfg: &relax::RelaxConfig,
     generation: usize,
     log: bool,
 ) -> State<'a> {
     winners.sort_by(|a, b| open_cost(&a.1.cand).total_cmp(&open_cost(&b.1.cand)));
-    let n = parent.router.conns.len();
-    let changed = |w: &State| -> Vec<usize> {
-        (0..n)
-            .filter(|&ci| route_of(&parent.router, ci) != route_of(&w.router, ci))
-            .collect()
-    };
     let count = winners.len();
     let mut it = winners.into_iter();
-    let (_, mut best) = it.next().expect("a winner");
-    let mut applied = changed(&best);
-    let mut zone: Vec<Point> = applied.iter().flat_map(|&ci| best.places[ci].iter().copied()).collect();
-    let mut merged = 0;
-    for (m, w) in it.take(MERGES) {
-        let ch = changed(&w);
-        if ch.is_empty() || ch.iter().any(|c| applied.contains(c)) {
-            continue;
-        }
-        let pts: Vec<Point> = ch.iter().flat_map(|&ci| w.places[ci].iter().copied()).collect();
-        if pts.iter().any(|p| zone.iter().any(|q| q.dist(*p) < 2.0)) {
-            continue;
-        }
-        let Some(c) = mutant(board, sub, &best, &m, cfg, generation, best.cand.stats.routed, &|| true) else {
-            continue;
-        };
-        if better(&c.cand, &best.cand) {
-            applied.extend(&ch);
-            zone.extend(pts);
-            best = c;
-            merged += 1;
+    let (_, best) = it.next().expect("a winner");
+    let mut taken = changed(parent, &best);
+    let mut moves: Vec<Move> = Vec::new();
+    for (m, w) in it {
+        let ch = changed(parent, &w);
+        if !ch.is_empty() && !ch.iter().any(|c| taken.contains(c)) {
+            taken.extend(ch);
+            moves.push(m);
         }
     }
+    let apart = moves.len();
+    while !moves.is_empty() {
+        let mut r = best.router.clone();
+        let mut conns: Vec<usize> = Vec::new();
+        for m in &moves {
+            let before = r.clone();
+            let again = lay(&best, &mut r, m, &mut Trace::default());
+            match again {
+                Some(c) if laid(&r) >= laid(&before) && !splits_more(&before, &r, &c) => conns.extend(c),
+                _ => r = before,
+            }
+        }
+        conns.sort_unstable();
+        conns.dedup();
+        if conns.is_empty() {
+            break;
+        }
+        let all = settled(
+            board,
+            sub,
+            &best,
+            r,
+            &conns,
+            cfg,
+            generation,
+            &|| true,
+            &mut Trace::default(),
+        );
+        if let Some(c) = all.filter(|c| better(&c.cand, &best.cand)) {
+            if log {
+                eprintln!(
+                    "merge {generation}: {count} winners, {apart} apart, {} merged",
+                    moves.len()
+                );
+            }
+            return c;
+        }
+        moves.truncate(moves.len() / 2);
+    }
     if log && count > 1 {
-        eprintln!("merge {generation}: {count} winners, {merged} merged");
+        eprintln!("merge {generation}: {count} winners, {apart} apart, none merged");
     }
     best
 }
@@ -2237,6 +2162,7 @@ fn merge_wins<'a>(
 fn learn(
     ideas: &Ideas,
     bandit: &mut Bandit,
+    focus: &mut Focus,
     next: &[(bool, Move, Option<State>)],
     side: Option<&State>,
     best: &State,
@@ -2245,13 +2171,11 @@ fn learn(
 ) {
     let parent = |on_side: bool| if on_side { side.unwrap_or(best) } else { best };
     let won = |on_side: bool, c: &Option<State>| c.as_ref().is_some_and(|c| better(&c.cand, &parent(on_side).cand));
-    if ideas.spot_fade {
-        let mut fade = spot_fade();
-        fade.fade(0.99);
-        for (on_side, m, c) in next {
-            if let (Some((at, _)), None) = (m.hot, &m.aim) {
-                fade.learn(at, won(*on_side, c));
-            }
+    focus.fade(0.99);
+    for (on_side, m, c) in next {
+        // the side branch is another board: what fails there says little about this one
+        if !on_side {
+            focus.learn(m.target, won(false, c));
         }
     }
     if ideas.bandit {
@@ -2274,17 +2198,6 @@ fn learn(
             "ideas {generation}: cost aims {} laid {laid} won {wins}, pruned {pruned}",
             costly.len()
         );
-        if ideas.window > 0.0 && generation.is_multiple_of(24) {
-            let w: Vec<usize> = WINDOW
-                .iter()
-                .map(|c| c.swap(0, std::sync::atomic::Ordering::Relaxed))
-                .collect();
-            line += &format!(
-                ", window {} relaxations, {:.0} % of the tracks",
-                w[0],
-                100.0 * w[2] as f64 / w[1].max(1) as f64
-            );
-        }
         if ideas.bandit && generation.is_multiple_of(24) {
             let share: Vec<String> = (0..ARMS)
                 .map(|k| format!("{:.0}/{:.0}", bandit.wins[k], bandit.tries[k]))
@@ -2532,7 +2445,7 @@ mod tests {
 
     /// A state of `b`, with the connections routed in this order of their nets, without rip-up,
     /// or with nothing routed.
-    fn state_of<'a>(b: &'a Board, sub: &Substrate, first: Option<u32>) -> State<'a> {
+    fn state_with<'a>(b: &'a Board, sub: &Substrate, first: Option<u32>) -> State<'a> {
         let cfg = RouterConfig {
             ripup_passes: 0,
             ..Default::default()
@@ -2562,7 +2475,7 @@ mod tests {
     fn the_way_through_names_what_is_in_the_way() {
         let b = tunnel_board();
         let sub = Substrate::build(&b, &SubstrateConfig::default());
-        let s = state_of(&b, &sub, Some(0));
+        let s = state_with(&b, &sub, Some(0));
         let open = s.router.unrouted();
         assert_eq!(open.len(), 1, "B must find the tunnel taken");
         assert_eq!(s.router.conns[open[0]].net, 1);
@@ -2642,14 +2555,14 @@ mod tests {
     fn an_aimed_move_gets_the_open_connection_through() {
         let b = tunnel_board();
         let sub = Substrate::build(&b, &SubstrateConfig::default());
-        let s = state_of(&b, &sub, Some(0));
+        let s = state_with(&b, &sub, Some(0));
         let relax_cfg = relax::RelaxConfig {
             iterations: 40,
             via_edge: true,
             ..Default::default()
         };
         let mut rng = Rng(1);
-        let mv = aim(&s, 0, &mut rng);
+        let mv = aim(&s, 0, &Focus::new(s.router.conns.len()), &mut rng);
         let m = mutant(&b, &sub, &s, &mv, &relax_cfg, 1, s.cand.stats.routed, &|| true).expect("a way for B");
         assert_eq!(m.cand.stats.routed, 2);
         assert!(m.router.unrouted().is_empty());
@@ -2707,14 +2620,14 @@ mod tests {
             ..Default::default()
         };
         let sub = Substrate::build(&b, &sub_cfg);
-        let s = state_of(&b, &sub, None);
+        let s = state_with(&b, &sub, None);
         assert!(s.router.way_through(0, 1.5).is_none());
         let relax_cfg = relax::RelaxConfig {
             iterations: 40,
             via_edge: true,
             ..Default::default()
         };
-        let mv = aim(&s, 0, &mut Rng(1));
+        let mv = aim(&s, 0, &Focus::new(s.router.conns.len()), &mut Rng(1));
         let m = mutant(&b, &sub, &s, &mv, &relax_cfg, 1, 0, &|| true).expect("a way through the pad");
         assert_eq!(m.cand.stats.routed, 1);
         assert!(m.router.vias.keys().any(|&v| m.router.site_point(v).dist(at) < 1e-6));

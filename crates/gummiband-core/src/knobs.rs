@@ -317,7 +317,7 @@ knobs! {
 
     // switches for behaviour that is on by default
     AUTO_NEGOTIATE = "GB_AUTO_NEGOTIATE", Switch, NotZero, "on",
-        "A plain search that leaves at most 15 % of the connections open starts a negotiated search on its own.";
+        "Three of four runs of the portfolio negotiate on their own.";
     TAPER = "GB_TAPER", Switch, NotZero, "on",
         "The last step tapers a track at a spot that misses its clearance by a little.";
     EXITS = "GB_EXITS", Switch, NotZero, "on",
@@ -380,8 +380,10 @@ knobs! {
         "Relaxation rounds on the GPU; needs a binary built with the `gpu` feature.";
     OPEN_GENERATIONS = "GB_OPEN_GENERATIONS", Experiment, Value, "no limit",
         "Benchmarks: the open end stops by itself after this many generations.";
-    OPEN_POP = "GB_OPEN_POP", Experiment, Value, "the size of the portfolio",
-        "Open end: mutants per generation.";
+    OPEN_POP = "GB_OPEN_POP", Experiment, Num, "24",
+        "Local search: moves per generation. All that win count, so a large generation wastes little and keeps the cores busy.";
+    LOCAL_WORK = "GB_LOCAL_WORK", Experiment, Num, "4",
+        "Local search: moves per round (`--geometry-generations`) for every connection of the board.";
     LOCAL_IT = "GB_LOCAL_IT", Experiment, Num, "160",
         "Open end: relaxation rounds of a mutant.";
     TIGHTEN = "GB_TIGHTEN", Experiment, Num, "24",
@@ -394,22 +396,12 @@ knobs! {
         "Open end: share of the bold moves that aim at an open connection while there is one.";
     VIA_PRICE = "GB_VIA_PRICE", Experiment, Set, "off",
         "Open end idea: the via price of a move reaches up to what a via is worth in the cost of the result.";
-    MERGE = "GB_MERGE", Experiment, Set, "off",
-        "Open end idea: all mutants of a generation that win in places apart from each other count.";
-    SPOT_FADE = "GB_SPOT_FADE", Experiment, Set, "off",
-        "Open end idea: a clearance spot that many moves failed to clear gets fewer moves.";
-    WINDOW = "GB_WINDOW", Experiment, Num, "0",
-        "Open end idea: a mutant relaxes only the copper within this many mm of its new copper (0: the whole board).";
     AIR_IT = "GB_AIR_IT", Experiment, Num, "120",
         "Relaxation rounds of the steps that give copper air or make room (`--air`, room for tuning).";
     ROOM_ROUNDS = "GB_ROOM_ROUNDS", Experiment, Num, "6",
         "Rounds of making room for meanders before length tuning.";
-    GEO_SCREEN = "GB_GEO_SCREEN", Experiment, Value, "off",
-        "`k`: a geometry generation relaxes all candidates briefly and only the best k fully.";
-    FINALISTS = "GB_FINALISTS", Experiment, Num, "24",
+    FINALISTS = "GB_FINALISTS", Experiment, Num, "4",
         "How many candidates of the search go on to the geometry stage.";
-    FULL = "GB_FULL", Experiment, Num, "6",
-        "How many finalists get the full relaxation after the short one.";
     RIVALS = "GB_RIVALS", Experiment, Num, "2",
         "How many runners-up of the geometry stage are finished next to the winner; the best finished result is the route (0: the winner alone).";
     DIRS_ALL = "GB_DIRS_ALL", Experiment, Set, "off",
@@ -436,8 +428,6 @@ knobs! {
         "mm a part drifts per round for the force of one track wrapped around it or pulling at it (`--move-parts` with drift).";
     PLACE_AFTER_STOP = "GB_PLACE_AFTER_STOP", Experiment, Set, "off",
         "An open end that was stopped still gets the placement rounds.";
-    NEG_ONLY = "GB_NEG_ONLY", Experiment, Set, "off",
-        "With `--negotiate`: only the negotiated search, without the plain one to compare with.";
     NEG_GROWTH = "GB_NEG_GROWTH", Experiment, Num, "1.5",
         "Negotiated routing: factor by which the prices of overflow and crossing grow per round.";
     NEG_HISTORY = "GB_NEG_HISTORY", Experiment, Num, "1.0",

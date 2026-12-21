@@ -60,7 +60,7 @@ Each turns off a behaviour that is on by default (or, for the `GB_NO_*` names, a
 
 | Variable | Value | Without it | What it does |
 | --- | --- | --- | --- |
-| `GB_AUTO_NEGOTIATE` | `0` turns it off | on | A plain search that leaves at most 15 % of the connections open starts a negotiated search on its own. |
+| `GB_AUTO_NEGOTIATE` | `0` turns it off | on | Three of four runs of the portfolio negotiate on their own. |
 | `GB_TAPER` | `0` turns it off | on | The last step tapers a track at a spot that misses its clearance by a little. |
 | `GB_EXITS` | `0` turns it off | on | A track leaves a pad in a tight row by a fixed straight piece on the middle line of the pad (`exit.rs`). |
 | `GB_STITCH` | `0` turns it off | on | Layer changes of current paths get the vias that carry their current (`relax::stitch_vias`). |
@@ -98,21 +98,17 @@ Seeds and limits for benchmarks, constants under test, and ideas that are off by
 | `GB_EVO_SEED` | value | 0x5eed | Seed of the search when the caller gives none (`route --seed`). Search changes are judged over several seeds with it. |
 | `GB_GPU` | set to anything | off | Relaxation rounds on the GPU; needs a binary built with the `gpu` feature. |
 | `GB_OPEN_GENERATIONS` | value | no limit | Benchmarks: the open end stops by itself after this many generations. |
-| `GB_OPEN_POP` | value | the size of the portfolio | Open end: mutants per generation. |
+| `GB_OPEN_POP` | number | 24 | Local search: moves per generation. All that win count, so a large generation wastes little and keeps the cores busy. |
+| `GB_LOCAL_WORK` | number | 4 | Local search: moves per round (`--geometry-generations`) for every connection of the board. |
 | `GB_LOCAL_IT` | number | 160 | Open end: relaxation rounds of a mutant. |
 | `GB_TIGHTEN` | number | 24 | Open end: every this many generations the whole board is cleaned and relaxed, also what no move touched. |
 | `GB_BRANCH_AFTER` | number | 24 | Open end: generations without a gain before a side branch starts. |
 | `GB_BRANCH_LIFE` | number | 32 | Open end: generations a side branch gets. |
 | `GB_BOLD_AIM` | number | 0.8 | Open end: share of the bold moves that aim at an open connection while there is one. |
 | `GB_VIA_PRICE` | set to anything | off | Open end idea: the via price of a move reaches up to what a via is worth in the cost of the result. |
-| `GB_MERGE` | set to anything | off | Open end idea: all mutants of a generation that win in places apart from each other count. |
-| `GB_SPOT_FADE` | set to anything | off | Open end idea: a clearance spot that many moves failed to clear gets fewer moves. |
-| `GB_WINDOW` | number | 0 | Open end idea: a mutant relaxes only the copper within this many mm of its new copper (0: the whole board). |
 | `GB_AIR_IT` | number | 120 | Relaxation rounds of the steps that give copper air or make room (`--air`, room for tuning). |
 | `GB_ROOM_ROUNDS` | number | 6 | Rounds of making room for meanders before length tuning. |
-| `GB_GEO_SCREEN` | value | off | `k`: a geometry generation relaxes all candidates briefly and only the best k fully. |
-| `GB_FINALISTS` | number | 24 | How many candidates of the search go on to the geometry stage. |
-| `GB_FULL` | number | 6 | How many finalists get the full relaxation after the short one. |
+| `GB_FINALISTS` | number | 4 | How many candidates of the search go on to the geometry stage. |
 | `GB_RIVALS` | number | 2 | How many runners-up of the geometry stage are finished next to the winner; the best finished result is the route (0: the winner alone). |
 | `GB_DIRS_ALL` | set to anything | off | Every run of the portfolio uses the preferred layer directions, not every third. |
 | `GB_BALLS` | number | 0 | The connections of the balls of a ball field go before the other signal connections, ring by ring: 1 the innermost ring first, 2 the outermost first (0: off). |
@@ -125,7 +121,6 @@ Seeds and limits for benchmarks, constants under test, and ideas that are off by
 | `GB_FLOE_GAIN` | number | 0.01 | A round of the drift is worth another one when it made the copper shorter by this share (less with a reach of more than 2 mm, in proportion). |
 | `GB_FLOE_BAND` | number | 0.25 | mm a part drifts per round for the force of one track wrapped around it or pulling at it (`--move-parts` with drift). |
 | `GB_PLACE_AFTER_STOP` | set to anything | off | An open end that was stopped still gets the placement rounds. |
-| `GB_NEG_ONLY` | set to anything | off | With `--negotiate`: only the negotiated search, without the plain one to compare with. |
 | `GB_NEG_GROWTH` | number | 1.5 | Negotiated routing: factor by which the prices of overflow and crossing grow per round. |
 | `GB_NEG_HISTORY` | number | 1.0 | Negotiated routing: how much a conflict that stays adds to the lasting price of its edge. |
 | `GB_NEG_OVERFLOW` | number | 2.0 | Negotiated routing: starting price per mm of overflow of an edge. |

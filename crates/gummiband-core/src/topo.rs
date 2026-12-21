@@ -14,6 +14,7 @@ use spade::handles::FixedVertexHandle;
 use spade::{ConstrainedDelaunayTriangulation, Point2, PositionInTriangulation, Triangulation};
 
 use crate::board::{Board, LayerId, NetId, ObstacleKind};
+use crate::cow::CowVec;
 use crate::geom::{Point, Polygon, Rect, orient, pt};
 use crate::index::{FastMap, GridIndex};
 
@@ -109,7 +110,7 @@ pub struct Mesh {
     /// Edge endpoints (u < v by index) and the triangles on both sides.
     pub edges: Vec<[u32; 2]>,
     pub edge_tris: Vec<[u32; 2]>,
-    pub vert_tris: Vec<Vec<u32>>,
+    pub vert_tris: CowVec<Vec<u32>>,
     /// Per triangle: NONE (free), OUTSIDE or the covering obstacle.
     pub status: Vec<u32>,
     /// Free triangles in a solder mask opening around copper of one net: that net routes through
@@ -125,9 +126,9 @@ pub struct Mesh {
     /// Obstacles around each original vertex (via vertices have none).
     pub vert_obs: Arc<Vec<Vec<u32>>>,
     /// Per edge end (2 * edge + end): demands.
-    pub demands: Vec<Vec<Demand>>,
+    pub demands: CowVec<Vec<Demand>>,
     /// Unused via sites inside each triangle.
-    pub tri_sites: Vec<Vec<u32>>,
+    pub tri_sites: CowVec<Vec<u32>>,
     /// Triangle that holds each unused site (NONE once placed or if not usable).
     pub site_tri: Vec<u32>,
     /// Vertex of each placed site.
@@ -445,14 +446,14 @@ impl Mesh {
             tri_nbrs: Vec::new(),
             edges: Vec::new(),
             edge_tris: Vec::new(),
-            vert_tris: Vec::new(),
+            vert_tris: CowVec::default(),
             status: Vec::new(),
             opening: FastMap::default(),
             obs_tris: Arc::new(FastMap::default()),
             exit_edges: Default::default(),
             vert_obs: Default::default(),
-            demands: Vec::new(),
-            tri_sites: Vec::new(),
+            demands: CowVec::default(),
+            tri_sites: CowVec::default(),
             site_tri: vec![NONE; shared.sites.len()],
             site_vert: FastMap::default(),
             site_p: FastMap::default(),
@@ -507,7 +508,7 @@ impl Mesh {
                 [a, b]
             })
             .collect();
-        m.tri_sites = vec![Vec::new(); m.tris.len()];
+        m.tri_sites = m.tris.iter().map(|_| Vec::new()).collect();
         for (i, site) in shared.sites.iter().enumerate().take(shared.soft_base) {
             let face = match cdt.locate(Point2::new(site.p.x, site.p.y)) {
                 PositionInTriangulation::OnFace(f) => f.index(),
@@ -577,7 +578,7 @@ impl Mesh {
         self.tri_nbrs = (0..self.tris.len())
             .map(|ti| self.tri_edges[ti].map(|e| self.other_tri(e, ti as u32)))
             .collect();
-        self.vert_tris = vec![Vec::new(); self.verts.len()];
+        self.vert_tris = self.verts.iter().map(|_| Vec::new()).collect();
         for (ti, t) in self.tris.iter().enumerate() {
             for &v in t {
                 self.vert_tris[v as usize].push(ti as u32);
@@ -834,7 +835,7 @@ impl Mesh {
             }
         }
         // demands of the touched edges
-        self.demands.resize(self.edges.len() * 2, Vec::new());
+        self.demands.grow_to(self.edges.len() * 2, Vec::new());
         for &e in old_edges.iter().chain(e_new.iter()) {
             let [a, b] = self.edge_demands(e);
             self.demands[e as usize * 2] = a;

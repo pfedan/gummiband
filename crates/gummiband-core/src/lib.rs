@@ -2,6 +2,7 @@
 
 pub mod board;
 pub mod check;
+pub mod cow;
 pub mod exit;
 pub mod fill;
 pub mod floes;
@@ -411,7 +412,7 @@ struct Candidate {
     /// Final connection order and the unrouted connections, for the next genome.
     order: Vec<(NetId, usize)>,
     failed: Vec<(NetId, usize)>,
-    /// Nets with clearance violations after the geometry step.
+    /// Nets with clearance violations, as the open end judges them.
     bad_nets: Vec<NetId>,
     /// Where the geometry step left clearance violations.
     hot: Vec<geom::Point>,
@@ -419,16 +420,6 @@ struct Candidate {
     flaw: f64,
     /// The configuration of this run.
     cfg: RouterConfig,
-}
-
-fn evaluate(
-    board: &Board,
-    sub: &Substrate,
-    cfg: RouterConfig,
-    genome: Option<&Genome>,
-    generation: usize,
-) -> Candidate {
-    evaluate_kept(board, sub, cfg, genome, generation).0
 }
 
 /// What a panic says, for the message of a lost run.
@@ -439,14 +430,17 @@ fn panic_text(e: &(dyn std::any::Any + Send)) -> String {
         .unwrap_or_default()
 }
 
-/// `evaluate`, and the router as the run left it (none for a lost run).
+/// A candidate, and the router as its run left it (none for a lost run).
+type Run<'a> = (Candidate, Option<Router<'a>>);
+
+/// One run of the router with `cfg`, in the order of `genome` if there is one.
 fn evaluate_kept<'a>(
     board: &'a Board,
     sub: &Substrate,
     cfg: RouterConfig,
     genome: Option<&Genome>,
     generation: usize,
-) -> (Candidate, Option<Router<'a>>) {
+) -> Run<'a> {
     prof::time(prof::Slot::Evaluate, || {
         // a run that trips over an inconsistency of its own topology is lost, not the search
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -470,20 +464,15 @@ fn evaluate_kept<'a>(
 /// in its order with its configuration, and only the end of the run, which routes the
 /// connections with vias again and keeps what has fewer, does something else: so it is that
 /// end on a copy of the winner's router, without routing everything again.
-fn via_pass_of<'a>(
-    board: &'a Board,
-    sub: &Substrate,
-    r: &Router<'a>,
-    cfg: RouterConfig,
-    generation: usize,
-) -> Candidate {
+fn via_pass_of<'a>(board: &'a Board, sub: &Substrate, r: &Router<'a>, cfg: RouterConfig, generation: usize) -> Run<'a> {
     prof::time(prof::Slot::Evaluate, || {
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut r = r.clone();
             let routed = r.via_pass_on(cfg.via_pass);
             debug_hooks(board, &mut r);
             let geo = r.geometry();
-            candidate(board, &r, geo, routed, cfg.clone(), generation)
+            let c = candidate(board, &r, geo, routed, cfg.clone(), generation);
+            (c, Some(r))
         }));
         run.unwrap_or_else(|e| {
             eprintln!(
@@ -491,7 +480,7 @@ fn via_pass_of<'a>(
                 cfg.seed,
                 panic_text(&*e)
             );
-            lost_run(board, sub, cfg, generation)
+            (lost_run(board, sub, cfg, generation), None)
         })
     })
 }
@@ -1257,7 +1246,7 @@ fn place_and_route(
     base: &RouterConfig,
     search: &SearchConfig,
 ) -> (Substrate, RouteResult) {
-    let (sub, res) = route_search(board, sub_cfg, base, search);
+    let (sub, res) = route_fixed(board, sub_cfg, base, search);
     if board.movable.is_empty() || search.geometry_generations == 0 {
         return (sub, res);
     }
@@ -1340,16 +1329,7 @@ fn place_and_route(
             let mut moved = board.with_offsets(&next);
             moved.drift = false;
             show_parts(&next);
-            // where the search took up a negotiation on its own, the rounds negotiate right away
-            let (sub, mut res) = if base.negotiate == 0 && best.1.stats.negotiate > 0 {
-                let cfg = RouterConfig {
-                    negotiate: best.1.stats.negotiate,
-                    ..base.clone()
-                };
-                search_fixed(&moved, sub_cfg, &cfg, search)
-            } else {
-                route_search(&moved, sub_cfg, base, search)
-            };
+            let (sub, mut res) = route_fixed(&moved, sub_cfg, base, search);
             res.offsets = next.clone();
             show_parts(&offsets);
             let sc = PlaceScore::of(&moved, &res);
@@ -1382,108 +1362,18 @@ fn full_cost(c: &Candidate) -> f64 {
     c.stats.cost() + c.stats.violations.unwrap_or(0) as f64 * 1000.0 + c.stats.shorts.unwrap_or(0) as f64 * 5000.0
 }
 
-/// One full search on a fixed placement ([`route_fixed`]). A negotiation is a second search next
-/// to the plain one and not a replacement: it completes the dense boards, but on a loose board
-/// the routing order alone may leave the geometry more room. The better result counts,
-/// completion first.
-fn route_search(
-    board: &Board,
-    sub_cfg: &SubstrateConfig,
-    base: &RouterConfig,
-    search: &SearchConfig,
-) -> (Substrate, RouteResult) {
-    if base.negotiate == 0 {
-        return route_fixed(board, sub_cfg, base, search);
-    }
-    let negotiated = search_fixed(board, sub_cfg, base, search);
-    if knobs::NEG_ONLY.on() || search.stopped() {
-        return negotiated;
-    }
-    let plain = RouterConfig {
-        negotiate: 0,
-        ..base.clone()
-    };
-    let plain = search_fixed(board, sub_cfg, &plain, search);
-    better_search(board, negotiated, plain)
-}
-
-/// The better of a negotiated and a plain search on one placement: completion first, then the
-/// cost with the clearance violations of the finished copper; on a tie the plain one.
-fn better_search(
-    board: &Board,
-    negotiated: (Substrate, RouteResult),
-    plain: (Substrate, RouteResult),
-) -> (Substrate, RouteResult) {
-    let key = |r: &RouteResult| {
-        // each result on the parts as its search left them, and on the pads as its last steps
-        // saw them (`exit::release_unused`)
-        let moved = (!r.offsets.is_empty()).then(|| board.with_offsets(&r.offsets));
-        let board = moved.as_ref().unwrap_or(board);
-        let free = exit::release_unused(board, &r.geometry);
-        let v = check::check(free.as_ref().unwrap_or(board), &r.geometry);
-        let shorts = v.iter().filter(|x| x.actual <= 0.0).count();
-        (
-            r.stats.routed,
-            r.stats.cost() + v.len() as f64 * 1000.0 + shorts as f64 * 5000.0,
-        )
-    };
-    let (a, b) = (key(&negotiated.1), key(&plain.1));
-    eprintln!(
-        "negotiated: {}/{} routed, cost {:.0}; plain: {}/{} routed, cost {:.0}",
-        a.0, negotiated.1.stats.conns, a.1, b.0, plain.1.stats.conns, b.1
-    );
-    if a.0 > b.0 || (a.0 == b.0 && a.1 < b.1) {
-        return negotiated;
-    }
-    let (sub, mut res) = plain;
-    res.portfolio.extend(negotiated.1.portfolio);
-    (sub, res)
-}
-
-/// Rounds of the negotiation that [`route_fixed`] takes up on its own.
+/// Rounds of the negotiation of the runs that negotiate on their own.
 pub const AUTO_NEGOTIATE: usize = 20;
 
-/// Whether a search with these results takes up a negotiation on its own: none was asked for,
-/// and it leaves connections open, at most 15 % of them. More than that means more connections
-/// than room on the layers (ULX3S leaves about a fifth open), which no price settles.
-/// `GB_AUTO_NEGOTIATE=0` switches it off.
-fn auto_negotiate(base: &RouterConfig, stats: &RunStats) -> bool {
-    let open = stats.conns - stats.routed;
-    base.negotiate == 0 && knobs::AUTO_NEGOTIATE.on() && open > 0 && open * 20 <= stats.conns * 3
-}
-
-/// One full search on a fixed placement, see `search_fixed`. Where it leaves a few connections
-/// open and no negotiation was asked for ([`auto_negotiate`]), a second search negotiates with
-/// [`AUTO_NEGOTIATE`] rounds and the better result counts, as with `--negotiate`. A search that
-/// completes the board, or leaves more open, stays as it is, and so does an open ended one: its
-/// open end has worked on what was open (also when `GB_OPEN_GENERATIONS` ends it, not a stop).
-/// Nor does a board with soft copper (finishing nets with shove): its router does not negotiate.
-pub fn route_fixed(
-    board: &Board,
-    sub_cfg: &SubstrateConfig,
-    base: &RouterConfig,
-    search: &SearchConfig,
-) -> (Substrate, RouteResult) {
-    let plain = search_fixed(board, sub_cfg, base, search);
-    if !auto_negotiate(base, &plain.1.stats) || search.open_end.is_some() || !board.soft.chains.is_empty() {
-        return plain;
-    }
-    eprintln!(
-        "negotiation: the search leaves {} connections open, a second search negotiates",
-        plain.1.stats.conns - plain.1.stats.routed
-    );
-    let cfg = RouterConfig {
-        negotiate: AUTO_NEGOTIATE,
-        ..base.clone()
-    };
-    let negotiated = search_fixed(board, sub_cfg, &cfg, search);
-    better_search(board, negotiated, plain)
-}
+/// The via price of a run that negotiates, as a factor on the one of a plain run. The plain run
+/// lays every connection once and at a high price leaves many open; a negotiation comes back to
+/// them, so it can ask for a via what it is worth in the result.
+const NEGOTIATED_VIA: f64 = 3.0;
 
 /// One full search on a fixed placement: build the substrate once, run a portfolio of router
 /// configurations in parallel, then improve the best routing order in generations of mutants
 /// (completion first, then vias, then length). The winner is relaxed into its final geometry.
-fn search_fixed(
+pub fn route_fixed(
     board: &Board,
     sub_cfg: &SubstrateConfig,
     base: &RouterConfig,
@@ -1499,30 +1389,38 @@ fn search_fixed(
     };
     let sub = Substrate::build(board, sub_cfg);
     let pop = search.population.max(1);
+    // Runs that negotiate and plain ones side by side: the first complete the dense boards and
+    // need far fewer vias, the plain ones take a fraction of their time and win where there are
+    // more connections than room. A soft copper board does not negotiate, its router cannot.
+    let mixed = base.negotiate == 0 && knobs::AUTO_NEGOTIATE.on() && board.soft.chains.is_empty();
     let configs: Vec<RouterConfig> = (0..pop)
-        .map(|i| RouterConfig {
-            seed: i as u64,
-            fanout_first: i % 2 == 0,
-            // the via cost is part of the search: spread it around the configured value
-            via_cost: base.via_cost * [1.0, 1.0, 0.6, 1.6, 0.8, 1.3][(i / 2) % 6],
-            // the via pass comes at the very end, see below
-            via_pass: 0.0,
-            // and so are the layer directions: every third run uses them, if there is a
-            // choice of layers
-            layer_dirs: if (i % 3 == 2 || knobs::DIRS_ALL.on()) && board.routing_layers().iter().count() > 1 {
-                base.layer_dirs
+        .map(|i| {
+            let negotiate = if mixed && i % 4 != 3 {
+                AUTO_NEGOTIATE
             } else {
-                0.0
-            },
-            watch: if i == 0 { search.lead("portfolio") } else { None },
-            ..base.clone()
+                base.negotiate
+            };
+            // the via cost is part of the search: spread it around the configured value
+            let spread = [1.0, 1.0, 0.6, 1.6, 0.8, 1.3][(i / 2) % 6];
+            RouterConfig {
+                seed: i as u64,
+                fanout_first: i % 2 == 0,
+                negotiate,
+                via_cost: base.via_cost * spread * if negotiate > 0 { NEGOTIATED_VIA } else { 1.0 },
+                // the via pass comes later, on the finalists alone
+                via_pass: 0.0,
+                // and so are the layer directions: every third run uses them, if there is a
+                // choice of layers
+                layer_dirs: if (i % 3 == 2 || knobs::DIRS_ALL.on()) && board.routing_layers().iter().count() > 1 {
+                    base.layer_dirs
+                } else {
+                    0.0
+                },
+                watch: if i == 0 { search.lead("portfolio") } else { None },
+                ..base.clone()
+            }
         })
         .collect();
-    let first: Vec<Candidate> = configs
-        .into_par_iter()
-        .map(|cfg| evaluate(board, &sub, cfg, None, 0))
-        .collect();
-    let mut portfolio: Vec<RunStats> = first.iter().map(|c| c.stats.clone()).collect();
     let mut frames: Vec<(String, Geometry, bool)> = Vec::new();
     let label = |c: &Candidate, what: &str| {
         format!(
@@ -1537,73 +1435,64 @@ fn search_fixed(
                 .unwrap_or_default()
         )
     };
-    // the best few candidates go through the geometry step at the end
-    let keep: usize = knobs::FINALISTS.num();
-    let mut finalists: Vec<Candidate> = Vec::new();
-    let offer = |finalists: &mut Vec<Candidate>, c: Candidate| {
-        finalists.push(c);
-        finalists.sort_by(|a, b| a.stats.cost().total_cmp(&b.stats.cost()));
-        finalists.truncate(keep);
+    // the best few candidates go through the geometry step at the end, with their routers
+    let keep: usize = knobs::FINALISTS.num::<usize>().max(1);
+    let rank = |v: &mut Vec<Run>| {
+        v.sort_by(|a, b| a.0.stats.cost().total_cmp(&b.0.stats.cost()));
+        v.truncate(keep);
     };
-    let mut first = first;
-    first.sort_by(|a, b| a.stats.cost().total_cmp(&b.stats.cost()));
-    let rest = first.split_off(1);
-    let mut best = first.pop().unwrap();
-    for c in rest {
-        offer(&mut finalists, c);
-    }
-    search.report("portfolio", &best);
+    let mut finalists: Vec<Run> = configs
+        .into_par_iter()
+        .with_max_len(1)
+        .map(|cfg| evaluate_kept(board, &sub, cfg, None, 0))
+        .collect();
+    let mut portfolio: Vec<RunStats> = finalists.iter().map(|c| c.0.stats.clone()).collect();
+    rank(&mut finalists);
+    search.report("portfolio", &finalists[0].0);
     if search.frames {
-        frames.push((label(&best, "portfolio"), best.geo.clone(), false));
+        let best = &finalists[0].0;
+        frames.push((label(best, "portfolio"), best.geo.clone(), false));
     }
     let mut rng = Rng(search.seed_used());
     for generation in 1..=search.generations {
+        let best = &finalists[0].0;
         if best.failed.is_empty() && generation > 2 {
             // complete: a few generations for vias and length are enough
             break;
         }
-        let genomes: Vec<Genome> = (0..pop).map(|_| mutate(&best, &mut rng)).collect();
+        let genomes: Vec<Genome> = (0..pop).map(|_| mutate(best, &mut rng)).collect();
         let cfg = RouterConfig {
             seed: 0,
-            fanout_first: best.stats.fanout_first,
-            via_cost: best.stats.via_cost,
-            layer_dirs: best.stats.layer_dirs,
-            via_pass: best.stats.via_pass,
-            ..base.clone()
+            ..best.cfg.clone()
         };
         let lead = search.lead(&format!("generation {generation}"));
-        let next: Vec<Candidate> = genomes
+        let next: Vec<Run> = genomes
             .par_iter()
+            .with_max_len(1)
             .enumerate()
             .map(|(i, g)| {
                 let cfg = RouterConfig {
                     watch: lead.clone().filter(|_| i == 0),
                     ..cfg.clone()
                 };
-                evaluate(board, &sub, cfg, Some(g), generation)
+                evaluate_kept(board, &sub, cfg, Some(g), generation)
             })
             .collect();
-        portfolio.extend(next.iter().map(|c| c.stats.clone()));
-        for cand in next {
-            if cand.stats.cost() < best.stats.cost() {
-                let old = std::mem::replace(&mut best, cand);
-                offer(&mut finalists, old);
-            } else {
-                offer(&mut finalists, cand);
-            }
-        }
-        search.report(&format!("generation {generation}"), &best);
+        portfolio.extend(next.iter().map(|c| c.0.stats.clone()));
+        finalists.extend(next);
+        rank(&mut finalists);
+        let best = &finalists[0].0;
+        search.report(&format!("generation {generation}"), best);
         if search.frames {
             frames.push((
-                label(&best, &format!("generation {generation}")),
+                label(best, &format!("generation {generation}")),
                 best.geo.clone(),
                 false,
             ));
         }
     }
-    offer(&mut finalists, best);
     if knobs::NO_RELAX.on() {
-        let best = finalists.swap_remove(0);
+        let best = finalists.swap_remove(0).0;
         return (
             sub,
             RouteResult {
@@ -1616,8 +1505,6 @@ fn search_fixed(
             },
         );
     }
-    // relax the finalists of the best completion and keep the cleanest geometry; then, if
-    // asked, run generations that select by the clearance violations after the geometry step
     let full_relax = relax::RelaxConfig::default();
     // A candidate is judged on the board its finishing steps will see: an exit piece that none
     // of its tracks took is no copper there (`exit::release_unused`). On the board of the search
@@ -1637,300 +1524,91 @@ fn search_fixed(
         let geo = std::mem::take(&mut c.geo);
         let v = judge(&mut c, &geo);
         c.geo = geo;
-        let mut nets: Vec<NetId> = v.iter().flat_map(|x| [Some(x.nets.0), x.nets.1]).flatten().collect();
-        nets.sort_unstable();
-        nets.dedup();
         c.stats.violations = Some(v.len());
         c.stats.shorts = Some(v.iter().filter(|x| x.actual <= 0.0).count());
-        c.bad_nets = nets;
         c.hot = v.iter().map(|x| x.at).collect();
         c
     };
-    let geo_eval = |c: Candidate| geo_eval_with(c, &full_relax);
-    // the same, as long as `go_on` says so before each round; a candidate whose relaxation
-    // was stopped keeps its unrelaxed geometry and no violation numbers
-    let geo_eval_while = |mut c: Candidate, lead: Option<watch::Watch>, go_on: &dyn Fn() -> bool| -> Candidate {
-        let mut geo = c.geo.clone();
-        let cfg = relax::RelaxConfig {
-            watch: lead,
-            ..full_relax.clone()
-        };
-        if !relax::relax_while(board, &sub, &mut geo, &cfg, go_on) {
+    let polish = relax::RelaxConfig {
+        tension: 0.0,
+        ..full_relax.clone()
+    };
+    // a few clearance spots are often left that more rounds without tension resolve
+    let polished = |c: Candidate, lead: Option<watch::Watch>| -> Candidate {
+        if c.stats.violations.unwrap_or(0) == 0 || knobs::NO_POLISH.on() {
             return c;
         }
-        let v = judge(&mut c, &geo);
-        let mut nets: Vec<NetId> = v.iter().flat_map(|x| [Some(x.nets.0), x.nets.1]).flatten().collect();
-        nets.sort_unstable();
-        nets.dedup();
-        c.geo = geo;
-        c.stats.violations = Some(v.len());
-        c.stats.shorts = Some(v.iter().filter(|x| x.actual <= 0.0).count());
-        c.bad_nets = nets;
-        c.hot = v.iter().map(|x| x.at).collect();
-        c
-    };
-    // successive halving: the topology cost predicts the finished geometry only weakly, so
-    // many finalists get a short relaxation first and only the best quarter the full one
-    let top = finalists[0].stats.routed;
-    let full_n: usize = knobs::FULL.num();
-    let pool: Vec<Candidate> = finalists.into_iter().filter(|c| c.stats.routed == top).collect();
-    let pool = if pool.len() > full_n {
-        let screen = relax::RelaxConfig {
-            iterations: (full_relax.iterations / 4).max(40),
-            ..full_relax.clone()
+        let cfg = relax::RelaxConfig {
+            watch: lead,
+            ..polish.clone()
         };
-        let mut screened: Vec<(Candidate, Geometry)> = pool
-            .into_par_iter()
-            .map(|c| {
-                let geo = c.geo.clone();
-                (geo_eval_with(c, &screen), geo)
-            })
-            .collect();
-        screened.sort_by(|a, b| full_cost(&a.0).total_cmp(&full_cost(&b.0)));
-        screened.truncate(full_n);
-        screened
-            .into_iter()
-            .map(|(mut c, geo)| {
-                c.geo = geo;
-                c
-            })
-            .collect()
-    } else {
-        pool
+        let p = geo_eval_with(c.clone(), &cfg);
+        if full_cost(&p) < full_cost(&c) { p } else { c }
     };
+    // The finalists of the best completion: first the via pass on the router of the run, then
+    // their geometry.
+    let top = finalists[0].0.stats.routed;
+    finalists.retain(|c| c.0.stats.routed == top);
     let lead = search.lead("geometry");
-    let judged: Vec<Candidate> = pool
+    let mut judged: Vec<Run> = finalists
         .into_par_iter()
+        .with_max_len(1)
         .enumerate()
-        .map(|(i, c)| {
+        .map(|(i, (mut c, mut router))| {
+            if base.via_pass > 0.0
+                && c.stats.vias > 0
+                && let Some(r) = &router
+            {
+                let cfg = RouterConfig {
+                    via_pass: base.via_pass,
+                    ..c.cfg.clone()
+                };
+                let (fewer, passed) = via_pass_of(board, &sub, r, cfg, c.stats.generation);
+                if fewer.stats.routed >= c.stats.routed && fewer.stats.vias < c.stats.vias {
+                    (c, router) = (fewer, passed);
+                }
+            }
             let cfg = relax::RelaxConfig {
                 watch: lead.clone().filter(|_| i == 0),
                 ..full_relax.clone()
             };
-            geo_eval_with(c, &cfg)
+            (geo_eval_with(c, &cfg), router)
         })
         .collect();
-    for c in &judged {
-        portfolio.push(c.stats.clone());
-    }
-    let mut judged = judged;
-    judged.sort_by(|a, b| full_cost(a).total_cmp(&full_cost(b)));
+    portfolio.extend(judged.iter().map(|c| c.0.stats.clone()));
+    judged.sort_by(|a, b| full_cost(&a.0).total_cmp(&full_cost(&b.0)));
     // The runners-up. The numbers of the choice are taken before the finishing steps, and
     // those take away nine tenths of the findings of one candidate and a fifth of another's.
     // So the best few are finished as well, and the finished results decide (below).
-    let n_rivals: usize = knobs::RIVALS.num();
-    let mut rivals: Vec<Candidate> = judged.split_off(1);
-    rivals.truncate(n_rivals);
-    let mut best = judged.pop().unwrap();
+    let mut rivals: Vec<Candidate> = judged.split_off(1).into_iter().map(|c| c.0).collect();
+    rivals.truncate(knobs::RIVALS.num());
+    let (mut best, mut router) = judged.pop().unwrap();
     search.report("geometry", &best);
     if search.frames {
         frames.push((label(&best, "geometry"), best.geo.clone(), true));
     }
     let open = search.open_end.is_some();
-    // the via pass routes the winner again in its order and configuration
-    let via_route = |best: &Candidate| -> Option<Candidate> {
-        (base.via_pass > 0.0 && best.stats.vias > 0).then(|| {
-            let identity: Genome = best.order.iter().enumerate().map(|(i, &k)| (k, i as f64)).collect();
-            let cfg = RouterConfig {
-                via_pass: base.via_pass,
-                ..best.cfg.clone()
-            };
-            evaluate(board, &sub, cfg, Some(&identity), best.stats.generation)
-        })
+    // The local search: small parts of the copper are laid again, many at a time, and what is
+    // better stays. It goes on from the topology and the relaxed copper of the winner. The fill
+    // of an area is no part of its topology, so a board with areas does without it.
+    let rounds = if board.areas.is_some() {
+        0
+    } else {
+        search.geometry_generations
     };
-    // the router of the winner's run, where the geometry generations found it
-    let mut best_router: Option<Router> = None;
-    let mut hotspots: Vec<(geom::Point, f64)> = Vec::new();
-    let geo_screen: Option<usize> = knobs::GEO_SCREEN.get();
-    let mut done = 0;
-    for generation in 1..=search.geometry_generations {
-        if search.stopped() || (best.stats.violations == Some(0) && best.failed.is_empty()) {
-            break;
-        }
-        done = generation;
-        // hot spots: violation places of the best so far ask for more room; repeated places
-        // grow (negotiation in the spirit of PathFinder, driven by the geometry)
-        for &p in &best.hot {
-            match hotspots.iter_mut().find(|(c, _)| c.dist(p) < 0.6) {
-                Some(h) => h.1 = (h.1 + 0.06).min(0.3),
-                None => hotspots.push((p, 0.06)),
-            }
-        }
-        let identity: Genome = best.order.iter().enumerate().map(|(i, &k)| (k, i as f64)).collect();
-        // half the candidates keep the order and feel the hot spots at different strengths,
-        // the other half also mutate the order
-        let variants: Vec<(Genome, f64)> = (0..pop)
-            .map(|i| {
-                if i % 2 == 0 {
-                    (identity.clone(), 0.5 + 0.5 * (i / 2) as f64)
-                } else {
-                    (mutate_geo(&best, &mut rng), 1.0)
-                }
-            })
-            .collect();
-        let lead = search.lead(&format!("geometry generation {generation}"));
-        let route_variant = |(g, scale): &(Genome, f64), lead: Option<watch::Watch>| {
-            let cfg = RouterConfig {
-                watch: lead,
-                seed: 0,
-                fanout_first: best.stats.fanout_first,
-                via_cost: best.stats.via_cost,
-                layer_dirs: best.stats.layer_dirs,
-                via_pass: 0.0,
-                hotspots: std::sync::Arc::new(hotspots.iter().map(|&(p, x)| (p, x * scale)).collect()),
-                ..base.clone()
-            };
-            evaluate_kept(board, &sub, cfg, Some(g), search.generations + generation)
-        };
-        // completion first: a candidate with fewer connections than the most of this generation
-        // (or the best so far) never wins, whatever its violations, so only those with the most
-        // are relaxed; a relaxation stops once another candidate has routed more
-        let floor = std::sync::atomic::AtomicUsize::new(best.stats.routed);
-        let relaxed = std::sync::atomic::Ordering::Relaxed;
-        let mut next: Vec<(Candidate, Option<Router>)> = match geo_screen.filter(|&k| k < variants.len()) {
-            // experiment: a short relaxation for all, the full one for the best few
-            Some(k) => {
-                let screen = relax::RelaxConfig {
-                    iterations: (full_relax.iterations / 4).max(40),
-                    ..full_relax.clone()
-                };
-                let routed: Vec<Candidate> = variants.par_iter().map(|v| route_variant(v, None).0).collect();
-                let top = routed
-                    .iter()
-                    .map(|c| c.stats.routed)
-                    .fold(best.stats.routed, usize::max);
-                let (contenders, rest): (Vec<Candidate>, Vec<Candidate>) =
-                    routed.into_iter().partition(|c| c.stats.routed == top);
-                let mut screened: Vec<(Candidate, Geometry)> = contenders
-                    .into_par_iter()
-                    .map(|c| {
-                        let geo = c.geo.clone();
-                        (geo_eval_with(c, &screen), geo)
-                    })
-                    .collect();
-                screened.sort_by(|a, b| full_cost(&a.0).total_cmp(&full_cost(&b.0)));
-                screened.truncate(k);
-                let mut out: Vec<Candidate> = screened
-                    .into_par_iter()
-                    .map(|(mut c, geo)| {
-                        c.geo = geo;
-                        geo_eval(c)
-                    })
-                    .collect();
-                out.extend(rest);
-                out.into_iter().map(|c| (c, None)).collect()
-            }
-            None => variants
-                .par_iter()
-                .enumerate()
-                .map(|(i, v)| {
-                    let lead = lead.clone().filter(|_| i == 0);
-                    let (c, router) = route_variant(v, lead.clone());
-                    let r = c.stats.routed;
-                    if floor.fetch_max(r, relaxed) > r {
-                        return (c, None);
-                    }
-                    (geo_eval_while(c, lead, &|| floor.load(relaxed) <= r), router)
-                })
-                .collect(),
-        };
-        let top = next
-            .iter()
-            .map(|c| c.0.stats.routed)
-            .fold(best.stats.routed, usize::max);
-        for (c, router) in next.iter_mut().filter(|c| c.0.stats.routed < top) {
-            c.stats.violations = None;
-            c.stats.shorts = None;
-            *router = None;
-        }
-        for (c, router) in next {
-            portfolio.push(c.stats.clone());
-            // completion first: a generation never trades a connection for cleaner geometry
-            let better = c.stats.routed > best.stats.routed
-                || (c.stats.routed == best.stats.routed && full_cost(&c) < full_cost(&best));
-            if better {
-                rivals.push(std::mem::replace(&mut best, c));
-                best_router = router;
-            } else if c.stats.violations.is_some() {
-                rivals.push(c);
-            }
-        }
-        rivals.retain(|c| c.stats.routed == best.stats.routed && c.stats.violations.is_some());
-        rivals.sort_by(|a, b| full_cost(a).total_cmp(&full_cost(b)));
-        rivals.truncate(n_rivals);
-        search.report_at(
-            &format!("geometry generation {generation}"),
-            &best,
-            Search {
-                generation,
-                ..Default::default()
-            },
-        );
-        if search.frames {
-            frames.push((
-                label(&best, &format!("geometry generation {generation}")),
-                best.geo.clone(),
-                true,
-            ));
-        }
-    }
-    // polish: a few clearance spots are often left that more rounds without tension resolve.
-    // It does not change the order and configuration of the winner, so the via pass is the
-    // same after it: both run side by side (the route of the via pass takes one core), and the
-    // via pass is judged against the polished winner as before.
-    let do_polish = best.stats.violations.unwrap_or(0) > 0 && !knobs::NO_POLISH.on();
-    let (polished, via_passed) = rayon::join(
-        || {
-            do_polish.then(|| {
-                let polish = relax::RelaxConfig {
-                    tension: 0.0,
-                    watch: search.lead("polish"),
-                    ..full_relax.clone()
-                };
-                geo_eval_with(best.clone(), &polish)
-            })
-        },
-        || {
-            match &best_router {
-                Some(r) if base.via_pass > 0.0 && best.stats.vias > 0 => {
-                    let cfg = RouterConfig {
-                        via_pass: base.via_pass,
-                        ..best.cfg.clone()
-                    };
-                    Some(via_pass_of(board, &sub, r, cfg, best.stats.generation))
-                }
-                _ => via_route(&best),
-            }
-            .map(geo_eval)
-        },
-    );
-    if let Some(c) = polished {
-        if full_cost(&c) < full_cost(&best) {
-            best = c;
-        }
-        search.report("polish", &best);
-    }
-    // the winner again with the via pass: it stays only if nothing else gets worse
-    if let Some(c) = via_passed {
-        let fewer = c.stats.routed >= best.stats.routed
-            && c.stats.violations <= best.stats.violations
-            && c.stats.shorts <= best.stats.shorts
-            && c.stats.vias < best.stats.vias;
-        if fewer {
-            best = c;
-            search.report("via pass", &best);
-        }
-    }
-    // the open end: from here on the result only changes where a mutant makes it better
     let mut others = Vec::new();
-    if open {
-        // tells a front end that the normal search is over (a time budget starts here)
-        search.report(OPEN_END_PHASE, &best);
-        (best, others) = improve::run(board, &sub, search, best, done, &mut rng, &mut |c, generation| {
+    if (rounds > 0 || open)
+        && let Some(r) = router.take()
+    {
+        rivals.clear();
+        (best, others) = improve::run(board, &sub, search, best, r, rounds, &mut rng, &mut |c, generation| {
             if search.frames {
                 frames.push((label(c, &format!("generation {generation}")), c.geo.clone(), true));
             }
         });
+    } else {
+        best = polished(best, search.lead("polish"));
+        search.report("polish", &best);
     }
     // a class of its own grows only to the target its rules give it, and the width of a pair
     // is its impedance
@@ -2209,16 +1887,7 @@ fn search_fixed(
             if best_key == (0, 0.0) {
                 break;
             }
-            let polished = if rival.stats.violations.unwrap_or(0) > 0 && !knobs::NO_POLISH.on() {
-                let polish = relax::RelaxConfig {
-                    tension: 0.0,
-                    ..full_relax.clone()
-                };
-                let p = geo_eval_with(rival.clone(), &polish);
-                if full_cost(&p) < full_cost(&rival) { p } else { rival }
-            } else {
-                rival
-            };
+            let polished = polished(rival, None);
             let own = exit::release_unused(whole, &polished.geo).map(|free| {
                 let sub = Substrate::build(&free, sub_cfg);
                 (free, sub)
@@ -2353,21 +2022,6 @@ fn open_pins(b: &Board, unrouted: &[String]) -> Vec<geom::Point> {
         .collect()
 }
 
-/// A mutant that moves the connections of nets with clearance violations (and failed ones)
-/// earlier, so that they get their room before their neighbours.
-fn mutate_geo(best: &Candidate, rng: &mut Rng) -> Genome {
-    let n = best.order.len().max(1) as f64;
-    let mut g = mutate(best, rng);
-    for k in &best.order {
-        if best.bad_nets.contains(&k.0) && rng.unit() < 0.6 {
-            if let Some(v) = g.get_mut(k) {
-                *v -= n * (0.05 + 0.5 * rng.unit());
-            }
-        }
-    }
-    g
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2449,24 +2103,5 @@ mod tests {
         assert!(pts.iter().all(|p| p.y <= 5.0 + 1e-12 && p.y >= 4.95 - 1e-12));
         assert!((pts[30].y - 5.0).abs() < 1e-9, "the far part stays: {:?}", pts[30]);
         assert!((pts[60].y - 5.0).abs() < 1e-9);
-    }
-
-    /// The search negotiates on its own only where the plain one left a few connections open.
-    #[test]
-    fn the_search_negotiates_when_a_few_stay_open() {
-        let stats = |routed: usize| RunStats {
-            conns: 100,
-            routed,
-            ..Default::default()
-        };
-        let plain = RouterConfig::default();
-        assert!(!auto_negotiate(&plain, &stats(100)), "complete");
-        assert!(auto_negotiate(&plain, &stats(99)) && auto_negotiate(&plain, &stats(85)));
-        assert!(!auto_negotiate(&plain, &stats(84)), "more connections than room");
-        let asked = RouterConfig {
-            negotiate: 20,
-            ..Default::default()
-        };
-        assert!(!auto_negotiate(&asked, &stats(90)), "asked for already");
     }
 }
