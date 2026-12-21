@@ -1362,6 +1362,13 @@ fn full_cost(c: &Candidate) -> f64 {
     c.stats.cost() + c.stats.violations.unwrap_or(0) as f64 * 1000.0 + c.stats.shorts.unwrap_or(0) as f64 * 5000.0
 }
 
+/// Cost of a relaxed candidate that the local search goes on from: a finding is worth a via, a
+/// short six.
+fn start_cost(c: &Candidate) -> f64 {
+    let findings = c.stats.violations.unwrap_or(0) + 5 * c.stats.shorts.unwrap_or(0);
+    c.stats.cost() + findings as f64 * VIA_WEIGHT
+}
+
 /// Rounds of the negotiation of the runs that negotiate on their own.
 pub const AUTO_NEGOTIATE: usize = 20;
 
@@ -1465,10 +1472,12 @@ pub fn route_fixed(
     };
     for generation in 1..=generations {
         let best = &finalists[0].0;
-        if best.failed.is_empty() && generation > 2 {
-            // complete: a few generations for vias and length are enough
+        // for the last connections; vias and length are the work of the local search, where
+        // there is one
+        if best.failed.is_empty() && (rounds > 0 || generation > 2) {
             break;
         }
+        let before = best.stats.routed;
         let genomes: Vec<Genome> = (0..pop).map(|_| mutate(best, &mut rng)).collect();
         let cfg = RouterConfig {
             seed: 0,
@@ -1498,6 +1507,10 @@ pub fn route_fixed(
                 best.geo.clone(),
                 false,
             ));
+        }
+        if rounds > 0 && best.stats.routed == before {
+            // more connections than this order search can place
+            break;
         }
     }
     if knobs::NO_RELAX.on() {
@@ -1585,7 +1598,11 @@ pub fn route_fixed(
         })
         .collect();
     portfolio.extend(judged.iter().map(|c| c.0.stats.clone()));
-    judged.sort_by(|a, b| full_cost(&a.0).total_cmp(&full_cost(&b.0)));
+    let open = search.open_end.is_some();
+    let goes_on = (rounds > 0 || open) && judged[0].1.is_some();
+    // the local search resolves most findings within a round, and takes long over vias and length
+    let price = |c: &Candidate| if goes_on { start_cost(c) } else { full_cost(c) };
+    judged.sort_by(|a, b| price(&a.0).total_cmp(&price(&b.0)));
     // The runners-up. The numbers of the choice are taken before the finishing steps, and
     // those take away nine tenths of the findings of one candidate and a fifth of another's.
     // So the best few are finished as well, and the finished results decide (below).
@@ -1596,7 +1613,6 @@ pub fn route_fixed(
     if search.frames {
         frames.push((label(&best, "geometry"), best.geo.clone(), true));
     }
-    let open = search.open_end.is_some();
     // The local search: small parts of the copper are laid again, many at a time, and what is
     // better stays. It goes on from the topology and the relaxed copper of the winner.
     let mut others = Vec::new();

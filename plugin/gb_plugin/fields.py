@@ -136,8 +136,8 @@ ROUTE_TABS: Tuple = (
                     "The improvement after the search judges with its own via price.",
                     0, 1000, 0.1),
         int_field("generations", "Generations:",
-                  "Rounds of the order search after the first runs, judged by routed connections, "
-                  "vias and length.", 0, 50),
+                  "Rounds of the order search after the first runs, at most this many and only while "
+                  "connections are open.", 0, 50),
         int_field("geometry_generations", "Local rounds:",
                   "Rounds that lay small parts of the copper again, many places at a time, and "
                   "keep what is better. 0 is fastest; a round that gains nothing is the last.", 0, 20),

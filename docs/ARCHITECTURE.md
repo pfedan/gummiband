@@ -872,8 +872,9 @@ The search has two halves: whole drafts of the board, and then a local search th
 few connections again (`route_fixed`).
 
 **Drafts.** A portfolio of router runs (different orders, fan-outs first or last, via prices, most
-of them negotiating) runs on all cores. Optional generations (`--generations`) mutate the order of
-the best one (failed connections move forward, a few random moves). The best four
+of them negotiating) runs on all cores. While connections are open, up to
+`--generations` rounds mutate the order of the best one (failed connections move forward, a few
+random moves) and route whole boards again; a round without a further connection is the last. The best four
 (`GB_FINALISTS`) keep their router: each gets the via pass on it, its geometry is relaxed and
 checked, and the one with the fewest violations wins. Without a local search (`--preset draft`) the
 runners-up are finished as well, and the best finished result counts.

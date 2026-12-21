@@ -253,15 +253,15 @@ pub const OPTIONS: &[OptionDoc] = &[
             ),
             word(
                 "quick",
-                "runs 4, generations 0, geometry_generations 1, open_end_seconds 0: the drafts and one round of the local search, for a first result on a real board.",
+                "runs 4, generations 3, geometry_generations 1, open_end_seconds 0: the drafts and one round of the local search, for a first result on a real board.",
             ),
             word(
                 "standard",
-                "runs 4, generations 0, geometry_generations 3, open_end_seconds 0: the defaults, a usable board in about a minute.",
+                "runs 4, generations 3, geometry_generations 3, open_end_seconds 0: the defaults, a usable board in about a minute.",
             ),
             word(
                 "final",
-                "runs 4, generations 0, geometry_generations 3, open_end_seconds 600: standard, then the open end improves the result for 10 minutes (fewer vias, fewer violations, sometimes the last connections), for the last run of a board and not with pairs band.",
+                "runs 4, generations 3, geometry_generations 3, open_end_seconds 600: standard, then the open end improves the result for 10 minutes (fewer vias, fewer violations, sometimes the last connections), for the last run of a board and not with pairs band.",
             ),
         ],
     ),
@@ -352,8 +352,8 @@ pub const OPTIONS: &[OptionDoc] = &[
     opt(
         "generations",
         Kind::Number,
-        "what the preset says: 0 with standard",
-        "Generations of an evolutionary order search after the drafts.",
+        "what the preset says: 3 with standard",
+        "Generations of an order search after the drafts, at most this many and only while connections are open: whole boards with the failed connections earlier in the order.",
     ),
     opt(
         "geometry_generations",

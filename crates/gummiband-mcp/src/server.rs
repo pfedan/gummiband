@@ -1048,8 +1048,8 @@ pub struct RouteIn {
     /// several chips. To decide yourself what moves, use track_corridors and place_parts
     /// instead. Not with scope "finish" or "reroute".
     pub clear_corridors: Option<bool>,
-    /// Generations of the evolutionary order search after the portfolio (default: what
-    /// `preset` says, 0 with "standard").
+    /// Generations of the order search after the drafts, at most this many and only while
+    /// connections are open (default: what `preset` says, 3 with "standard").
     pub generations: Option<usize>,
     /// Rounds of the local search, which lays small parts of the copper again and keeps what is
     /// better (default: what `preset` says, 3 with "standard"; 0 is faster and leaves more vias
@@ -4900,13 +4900,13 @@ mod tests {
                 o.open_end_seconds(),
             )
         };
-        assert_eq!(effort(json!({"board": "b1"})), (4, 0, 3, 0.0));
+        assert_eq!(effort(json!({"board": "b1"})), (4, 3, 3, 0.0));
         assert_eq!(effort(json!({"board": "b1", "preset": "draft"})), (4, 0, 0, 0.0));
-        assert_eq!(effort(json!({"board": "b1", "preset": "quick"})), (4, 0, 1, 0.0));
-        assert_eq!(effort(json!({"board": "b1", "preset": "final"})), (4, 0, 3, 600.0));
+        assert_eq!(effort(json!({"board": "b1", "preset": "quick"})), (4, 3, 1, 0.0));
+        assert_eq!(effort(json!({"board": "b1", "preset": "final"})), (4, 3, 3, 600.0));
         assert_eq!(
             effort(json!({"board": "b1", "preset": "final", "open_end_seconds": 30, "runs": 6})),
-            (6, 0, 3, 30.0)
+            (6, 3, 3, 30.0)
         );
         let schema = serde_json::to_value(schemars::schema_for!(RouteIn)).unwrap();
         let text = schema["properties"]["preset"]["description"].as_str().unwrap();

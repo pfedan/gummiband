@@ -223,8 +223,8 @@ struct RouteArgs {
     /// rounds (GB_AUTO_NEGOTIATE=0: none).
     #[arg(long, default_value_t = defaults::NEGOTIATE)]
     negotiate: usize,
-    /// Generations of the evolutionary order search after the portfolio. [default: what
-    /// --preset says, 0 with standard]
+    /// Generations of the order search after the drafts, at most this many and only while
+    /// connections are open. [default: what --preset says, 3 with standard]
     #[arg(long)]
     generations: Option<usize>,
     /// Rounds of the local search: small parts of the copper are laid again, many at a time, and
@@ -2041,20 +2041,20 @@ mod tests {
             )
         };
         let (opts, _) = route_args(&[]);
-        assert_eq!(effort(&opts), (4, 0, 3, 0.0));
+        assert_eq!(effort(&opts), (4, 3, 3, 0.0));
         let (opts, _) = route_args(&["--preset", "standard"]);
-        assert_eq!(effort(&opts), (4, 0, 3, 0.0));
+        assert_eq!(effort(&opts), (4, 3, 3, 0.0));
         let (opts, _) = route_args(&["--preset", "draft"]);
         assert_eq!(effort(&opts), (4, 0, 0, 0.0));
         let (opts, _) = route_args(&["--preset", "quick"]);
-        assert_eq!(effort(&opts), (4, 0, 1, 0.0));
+        assert_eq!(effort(&opts), (4, 3, 1, 0.0));
         let (opts, until_stop) = route_args(&["--preset", "final"]);
-        assert_eq!(effort(&opts), (4, 0, 3, 600.0));
+        assert_eq!(effort(&opts), (4, 3, 3, 600.0));
         assert!(!until_stop && opts.open_end(until_stop));
         let (opts, _) = route_args(&["--preset", "draft", "--runs", "8", "--geometry-generations", "1"]);
         assert_eq!(effort(&opts), (8, 0, 1, 0.0));
         let (opts, _) = route_args(&["--preset", "final", "--open-end-seconds", "0"]);
-        assert_eq!(effort(&opts), (4, 0, 3, 0.0));
+        assert_eq!(effort(&opts), (4, 3, 3, 0.0));
         // the settings of the benchmark suite are the draft
         let (suite, _) = route_args(&["--runs", "4", "--generations", "0", "--geometry-generations", "0"]);
         let (draft, _) = route_args(&["--preset", "draft"]);

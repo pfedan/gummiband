@@ -649,7 +649,7 @@ class RouterTableTest(unittest.TestCase):
                          {"runs": 4, "generations": 0, "geometry_generations": 0,
                           "until_stop": False})
         self.assertEqual(runner.preset_values("final"),
-                         {"runs": 4, "generations": 0, "geometry_generations": 3,
+                         {"runs": 4, "generations": 3, "geometry_generations": 3,
                           "until_stop": True})
         # the sentence of a preset starts with what it sets
         for name, sets in table.PRESETS.items():
@@ -666,11 +666,11 @@ class RouterTableTest(unittest.TestCase):
         # the Finish action runs the router's quick
         quick = runner.with_preset(d, "quick")
         self.assertEqual((quick.runs, quick.generations, quick.geometry_generations,
-                          quick.until_stop), (4, 0, 1, False))
+                          quick.until_stop), (4, 3, 1, False))
 
     def test_remembered_numbers_of_an_old_preset_are_those_of_today(self):
         old = {"runs": 14, "generations": 3, "geometry_generations": 3, "via_cost": 2.0}
-        self.assertEqual(runner.renamed(old), {**old, "runs": 4, "generations": 0})
+        self.assertEqual(runner.renamed(old), {**old, "runs": 4})
         own = {"runs": 20, "generations": 3, "geometry_generations": 3}
         self.assertEqual(runner.renamed(own), own)
 

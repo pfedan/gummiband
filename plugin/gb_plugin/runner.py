@@ -64,7 +64,7 @@ class RouteOptions:
     # open KiCad's Edit Teardrops after the run: the API cannot set them on vias and pads
     teardrops: bool = False
     # the defaults of the advanced options are those of the command line
-    generations: int = 0
+    generations: int = 3
     via_pitch: float = 0.5
     layer_dirs: float = 0.5
     via_pass: float = 4.0

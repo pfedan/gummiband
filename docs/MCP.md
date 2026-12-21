@@ -696,7 +696,7 @@ adjusted silently. An option with a fixed list of words (`scope`, `preset`, `pai
 the text comes from the same table as the CLI's `--help`. An argument in the spelling of an
 earlier version still works: the result is the same, and `notes` says what to write now
 ([Old spellings](#old-spellings-of-route)). The defaults: `preset` `"standard"` (how much
-search the route gets, see below), `runs` 4 (a constant, so results do not depend on the machine), `generations` 0,
+search the route gets, see below), `runs` 4 (a constant, so results do not depend on the machine), `generations` 3,
 `geometry_generations` 3 (these three and `open_end_seconds` are what the preset says), `via_pitch` 0.5 mm, `via_cost` 3.0, `layer_dirs` 0.5 (preferred
 directions per layer for every third run, 0 = off), `pairs` `"off"` (how the two nets of a
 differential pair are laid: `"off"` each on its own; `"pull"`, experimental: the search keeps
@@ -755,9 +755,9 @@ nothing else changes.
 | `preset` | `runs` | `generations` | `geometry_generations` | `open_end_seconds` | Pick it for |
 | --- | --- | --- | --- | --- | --- |
 | `"draft"` | 4 | 0 | 0 | 0 | the quickest look at whether the board routes and where it is tight, between two tries of a placement |
-| `"quick"` | 4 | 0 | 1 | 0 | a first result on a real board: the drafts and one round of the local search |
-| `"standard"` | 4 | 0 | 3 | 0 | a usable board; the default |
-| `"final"` | 4 | 0 | 3 | 600 | the last run of a board: the local search goes on for 10 minutes; not with `pairs` `"band"` |
+| `"quick"` | 4 | 3 | 1 | 0 | a first result on a real board: the drafts and one round of the local search |
+| `"standard"` | 4 | 3 | 3 | 0 | a usable board; the default |
+| `"final"` | 4 | 3 | 3 | 600 | the last run of a board: the local search goes on for 10 minutes; not with `pairs` `"band"` |
 
 `scope` says what of the copper on the board stays, and what is laid:
 

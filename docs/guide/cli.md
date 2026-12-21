@@ -122,7 +122,7 @@ by `route`. Refill them in KiCad afterwards.
 | --- | --- | --- |
 | `--preset P` | `standard` | How much search the route gets. A preset sets `--runs`, `--generations`, `--geometry-generations` and `--open-end-seconds`, and each of the four wins over it when given, so `--preset draft --runs 8` is the draft with 8 runs. `draft`, `quick`, `standard` or `final`: see the table below. A preset tunes nothing else. |
 | `--runs N` | what `--preset` says: 4 | Drafts of the whole board with different connection orders and via costs, spread over the worker threads. Three of four negotiate, the fourth is a plain run. A constant by design, so results do not depend on the machine. More drafts are a better start on a hard board, and cost no waiting while there are idle cores. |
-| `--generations N` | what `--preset` says: 0 | Rounds of an evolutionary order search after the drafts. Each round mutates the best order (failed connections move forward, a few random moves) and tries `--runs` mutants. The local search below gets more out of the same time, so this is for experiments. |
+| `--generations N` | what `--preset` says: 3 | Rounds of an order search after the drafts, at most this many and only while connections are open. Each round moves the connections that failed forward in the order of the best draft, with a few random moves, and routes `--runs` such boards; a round that brings no further connection is the last. |
 | `--geometry-generations N` | what `--preset` says: 3 | Rounds of the local search after the drafts, judged by the clearance check, vias and length. A round lays small parts of the copper again, many places at a time, and keeps what is better; the rest stays. The amount of work follows the size of the board, not the clock, so the result does not depend on the machine. A round that gains nothing noticeable is the last. With 0 the result is the best draft, with more vias and more clearance violations. |
 | `--seed N` | `GB_EVO_SEED`, then fixed | Seed of the search, named in the line `best: seed N` and as `seed` in the report. The same board, options and seed give the same result; another seed gives another attempt, often with a quite different violation count (Arty 32 or 1, LED controller 18 or 14 at `--geometry-generations 0`). |
 | `--negotiate N` | 0 (three of four drafts, 20 rounds) | Negotiated routing: connections may overfill channels and cross for a price that rises from round to round, until they have settled who goes where. Finds the last connections on dense boards, where the order alone does not, and needs fewer vias. By default three of four drafts negotiate and the fourth does not, which is quicker and wins where there are more connections than room; `GB_AUTO_NEGOTIATE=0` lets none negotiate. With N every draft does, with N rounds. |
@@ -152,9 +152,9 @@ The presets, and what each sets:
 | `--preset` | `--runs` | `--generations` | `--geometry-generations` | `--open-end-seconds` | For |
 | --- | --- | --- | --- | --- | --- |
 | `draft` | 4 | 0 | 0 | 0 | The quickest look at whether the board routes and where it is tight: the best of four drafts, relaxed and checked. |
-| `quick` | 4 | 0 | 1 | 0 | A first result on a real board: the drafts and one round of the local search. |
-| `standard` | 4 | 0 | 3 | 0 | The default: a usable board in about a minute on a few cores. |
-| `final` | 4 | 0 | 3 | 600 | The last run of a board: `standard`, then the local search goes on for 10 minutes. Not with `--pairs band`, which has no open end. |
+| `quick` | 4 | 3 | 1 | 0 | A first result on a real board: the drafts and one round of the local search. |
+| `standard` | 4 | 3 | 3 | 0 | The default: a usable board in about a minute on a few cores. |
+| `final` | 4 | 3 | 3 | 600 | The last run of a board: `standard`, then the local search goes on for 10 minutes. Not with `--pairs band`, which has no open end. |
 
 A good default for a real board with a few hundred connections is the plain `--scope keep_locked`:
 `standard`, on all cores about a minute. For the final pass write `--preset final`, or add

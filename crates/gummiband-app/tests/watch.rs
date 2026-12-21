@@ -140,17 +140,18 @@ fn a_watched_route_shows_its_steps_and_gives_the_same_board() {
     }
     assert!(
         steps >= 2 * conns,
-        "a step per connection of the lead runs of two generations: {steps}"
+        "a step per connection, more than once in a lead run that negotiates: {steps}"
     );
     assert!(searched > 0, "the steps show where their searches looked");
 
-    // the phases in their order, each with its best candidate
+    // the phases in their order, each with its best candidate: the drafts are complete, so no
+    // order generation follows them, and generation 1 is one of the local search
     let best: Vec<&str> = views
         .iter()
         .filter(|v| v.stage == Stage::Best)
         .map(|v| v.phase.as_str())
         .collect();
-    assert_eq!(best[..3], ["portfolio", "generation 1", "geometry"]);
+    assert_eq!(best[..3], ["portfolio", "geometry", "generation 1"]);
     assert_eq!(*best.last().unwrap(), FINISHED_PHASE);
     let relaxing: Vec<&Seen> = views.iter().filter(|v| v.stage == Stage::Relaxing).collect();
     assert!(relaxing.len() > 10, "the rounds of a relaxation: {}", relaxing.len());
