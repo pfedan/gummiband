@@ -178,7 +178,7 @@ gummiband route board.kicad_pcb -o out.kicad_pcb --scope keep_locked \
     --geometry-generations 3 --fixed U1,Y1
 ```
 
-The geometry generations may shift unlocked parts that sit next to clearance problems or open
+The route may shift unlocked parts that sit next to clearance problems or open
 connections by a small amount to open a channel (`--move-parts`, on by default when the whole
 board is routed; `--no-move-parts` keeps every part where it is). The routed copper goes along like rubber bands:
 the parts move in small steps, the tracks give way within their clearances, and a shift stops

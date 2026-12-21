@@ -561,7 +561,9 @@ pub fn soft_changes(board: &Board, geo: &Geometry) -> SoftChanges {
 /// result whose passes put soft copper to sleep and woke it as they needed (the open end), so
 /// that `resting` says again what [`soft_changes`] reads: a track rests when every point of it
 /// lies on its chain and every point of the chain on it (crossings add points on the way), at
-/// the width of the chain throughout; a via or branch point when it stands on its node.
+/// the width of the chain throughout; a via or branch point when it stands on its node. Copper
+/// that is not of the file never rests: the steps after the search pass over what does
+/// ([`relax::set_clusters`](crate::relax::set_clusters) for one).
 pub fn rest_in_place(board: &Board, geo: &mut Geometry) {
     let soft = &board.soft;
     let on = |p: Point, pts: &[Point]| match pts {
@@ -570,6 +572,7 @@ pub fn rest_in_place(board: &Board, geo: &mut Geometry) {
     };
     for t in &mut geo.tracks {
         let Some(ch) = t.origin.and_then(|o| soft.chains.get(o as usize)) else {
+            t.resting = false;
             continue;
         };
         t.resting = t.layer == ch.layer
@@ -581,6 +584,7 @@ pub fn rest_in_place(board: &Board, geo: &mut Geometry) {
     }
     for v in &mut geo.vias {
         let Some(n) = v.origin.and_then(|o| soft.nodes.get(o as usize)) else {
+            v.resting = false;
             continue;
         };
         v.resting = v.at.dist(n.at) < 1e-6;

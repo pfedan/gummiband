@@ -43,7 +43,7 @@ use topo::{Substrate, SubstrateConfig};
 
 /// Default portfolio size. Fixed and not the core count: the same input gives the same result
 /// on every machine.
-pub const DEFAULT_RUNS: usize = 14;
+pub const DEFAULT_RUNS: usize = 4;
 
 #[derive(Debug, Clone, Default)]
 pub struct RunStats {
@@ -274,7 +274,7 @@ pub struct RouteResult {
 /// A progress report of the search: the best candidate after a phase.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Progress {
-    /// "portfolio", "generation 2", "geometry", "geometry generation 1", "polish",
+    /// "portfolio", "generation 2", "geometry", "polish",
     /// "exits given back", "placement round 1", "open end" ([`OPEN_END_PHASE`])
     pub phase: String,
     pub routed: usize,
@@ -291,7 +291,7 @@ pub struct Progress {
 /// The phase a search reports when its open end begins.
 pub const OPEN_END_PHASE: &str = "open end";
 
-/// The state of the geometry generations and the open end.
+/// The state of the local search.
 #[derive(Debug, Clone, Copy, Default, serde::Serialize)]
 pub struct Search {
     /// Geometry generation (0 before them).
@@ -322,7 +322,7 @@ pub struct SearchConfig {
     pub population: usize,
     /// Generations of the evolutionary search after the initial portfolio (0 = portfolio only).
     pub generations: usize,
-    /// Generations that also run the geometry step and select by clearance violations.
+    /// Rounds of the local search (`improve.rs`).
     pub geometry_generations: usize,
     /// Keep the best candidate of every generation (for an animation).
     pub frames: bool,
@@ -1393,6 +1393,8 @@ pub fn route_fixed(
     // need far fewer vias, the plain ones take a fraction of their time and win where there are
     // more connections than room. A soft copper board does not negotiate, its router cannot.
     let mixed = base.negotiate == 0 && knobs::AUTO_NEGOTIATE.on() && board.soft.chains.is_empty();
+    // a via into an area is the short way there, and a high price would talk the pads out of it
+    let dear = board.areas.is_none();
     let configs: Vec<RouterConfig> = (0..pop)
         .map(|i| {
             let negotiate = if mixed && i % 4 != 3 {
@@ -1406,7 +1408,7 @@ pub fn route_fixed(
                 seed: i as u64,
                 fanout_first: i % 2 == 0,
                 negotiate,
-                via_cost: base.via_cost * spread * if negotiate > 0 { NEGOTIATED_VIA } else { 1.0 },
+                via_cost: base.via_cost * spread * if dear && negotiate > 0 { NEGOTIATED_VIA } else { 1.0 },
                 // the via pass comes later, on the finalists alone
                 via_pass: 0.0,
                 // and so are the layer directions: every third run uses them, if there is a
@@ -1454,7 +1456,14 @@ pub fn route_fixed(
         frames.push((label(best, "portfolio"), best.geo.clone(), false));
     }
     let mut rng = Rng(search.seed_used());
-    for generation in 1..=search.generations {
+    // The fill of an area is no part of the topology the local search works on, so a board with
+    // areas does without it and gets as many generations of whole boards more.
+    let (generations, rounds) = if board.areas.is_some() {
+        (search.generations + search.geometry_generations, 0)
+    } else {
+        (search.generations, search.geometry_generations)
+    };
+    for generation in 1..=generations {
         let best = &finalists[0].0;
         if best.failed.is_empty() && generation > 2 {
             // complete: a few generations for vias and length are enough
@@ -1589,18 +1598,12 @@ pub fn route_fixed(
     }
     let open = search.open_end.is_some();
     // The local search: small parts of the copper are laid again, many at a time, and what is
-    // better stays. It goes on from the topology and the relaxed copper of the winner. The fill
-    // of an area is no part of its topology, so a board with areas does without it.
-    let rounds = if board.areas.is_some() {
-        0
-    } else {
-        search.geometry_generations
-    };
+    // better stays. It goes on from the topology and the relaxed copper of the winner.
     let mut others = Vec::new();
     if (rounds > 0 || open)
+        && best.stats.conns > 0
         && let Some(r) = router.take()
     {
-        rivals.clear();
         (best, others) = improve::run(board, &sub, search, best, r, rounds, &mut rng, &mut |c, generation| {
             if search.frames {
                 frames.push((label(c, &format!("generation {generation}")), c.geo.clone(), true));

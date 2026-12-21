@@ -46,11 +46,11 @@ pub mod defaults {
     pub const PAIR_PULL: f64 = 1.0;
     /// Length difference left within a pair in mm.
     pub const PAIR_SKEW: f64 = 0.1;
-    /// Rounds of negotiated routing from the start.
+    /// Rounds of negotiated routing for every draft (0: three of four negotiate on their own).
     pub const NEGOTIATE: usize = 0;
     /// Generations of the order search.
-    pub const GENERATIONS: usize = 3;
-    /// Generations that select by clearance violations.
+    pub const GENERATIONS: usize = 0;
+    /// Rounds of the local search.
     pub const GEOMETRY_GENERATIONS: usize = 3;
     /// Placements to try before routing.
     pub const PLACEMENTS: usize = 0;
@@ -159,15 +159,12 @@ impl Scope {
 
 /// How much search a route gets: a named bundle of `runs`, `generations`,
 /// `geometry_generations` and `open_end_seconds`. Each of the four still has its own option,
-/// and an option that is given wins over the preset. Every value here was measured or is a
-/// default of old; a preset tunes nothing that the four options do not.
+/// and an option that is given wins over the preset. A preset tunes nothing that the four options do not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Preset {
-    /// The settings of the benchmark suite and the hash lists: a look at whether the board
-    /// routes at all.
+    /// The drafts alone: a look at whether the board routes at all.
     Draft,
-    /// The whole order search without the geometry generations: what the plugin's Finish action
-    /// runs.
+    /// The drafts and one round of the local search: what the plugin's Finish action runs.
     Quick,
     /// The defaults.
     #[default]
@@ -216,17 +213,12 @@ impl Preset {
             open_end_seconds: defaults::OPEN_END_SECONDS,
         };
         match self {
-            // bench/run_suite.sh and bench/hashes.sh route every board with these
             Preset::Draft => PresetValues {
-                runs: 4,
-                generations: 1,
                 geometry_generations: 0,
                 ..standard
             },
-            // about a third of the time of the defaults, and many more clearance violations
-            // (Arty 32 instead of 1, ULX3S 54 instead of 4, LED controller 18 instead of 4)
             Preset::Quick => PresetValues {
-                geometry_generations: 0,
+                geometry_generations: 1,
                 ..standard
             },
             Preset::Standard => standard,
@@ -306,7 +298,7 @@ pub struct RouteOptions {
     /// Single nets on kept copper: radius in mm within which other nets give way. None:
     /// [`defaults::GIVE`] there, else 0, see [`RouteOptions::give`].
     pub give: Option<f64>,
-    /// Let the geometry generations shift parts. None: on with the scopes that lay the board
+    /// Let the route shift parts. None: on with the scopes that lay the board
     /// anew, off with those that keep its copper, see [`RouteOptions::move_parts`].
     pub move_parts: Option<bool>,
     /// With `move_parts`: how far a part may end up from its place in the file, in mm.
@@ -513,7 +505,7 @@ impl RouteOptions {
         self.generations.unwrap_or(self.preset.values().generations)
     }
 
-    /// Generations that select by clearance violations: what was given, else what the preset
+    /// Rounds of the local search: what was given, else what the preset
     /// says.
     pub fn geometry_generations(&self) -> usize {
         self.geometry_generations

@@ -3,8 +3,8 @@
 #
 # Usage: bench/run_suite.sh [board ...]          (default: all boards in bench/boards)
 # Environment:
-#   RUNS=4 GENERATIONS=1     router portfolio size and evolutionary generations
-#   GEOMETRY_GENERATIONS=0   geometry generations (0 keeps the suite quick and comparable)
+#   RUNS=4 GENERATIONS=0     router portfolio size and evolutionary generations
+#   GEOMETRY_GENERATIONS=0   rounds of the local search (0 keeps the suite quick and comparable)
 #   RAYON_NUM_THREADS=4      worker threads per router run (boards always run one after another)
 #   TIMEOUT=900              seconds per board for the router (killed afterwards)
 #   ROUTE_ARGS="..."         extra arguments for `gummiband route`
@@ -31,7 +31,7 @@ out = os.path.join(boards_dir, "out")
 os.makedirs(out, exist_ok=True)
 gb = os.path.join(root, "target", "release", "gummiband")
 runs = os.environ.get("RUNS", "4")
-gens = os.environ.get("GENERATIONS", "1")
+gens = os.environ.get("GENERATIONS", "0")
 geo = os.environ.get("GEOMETRY_GENERATIONS", "0")
 timeout = float(os.environ.get("TIMEOUT", "900"))
 extra = os.environ.get("ROUTE_ARGS", "").split()

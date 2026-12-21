@@ -23,10 +23,10 @@ the clearance, run straight where nothing is in the way and bend in arcs. More i
 
 ## A search that keeps the best
 
-![The phases of a run: portfolio, generations, geometry, geometry generations, keep improving, finishing](img/search-pipeline.svg)
+![The phases of a run: drafts, geometry, local search, keep improving, finishing](img/search-pipeline.svg)
 
-Many routing attempts with different orders run in parallel, an evolutionary search improves the
-best order, and the geometry generations judge the drawn tracks by their clearances. With *Keep
+A few drafts of the whole board run in parallel, their connections negotiate for the room, and a
+local search then improves the best one in many places at a time, judged by the drawn tracks. With *Keep
 improving* (`--until-stop`) the result gets better until you accept it; the progress window shows
 vias, length and violations over time.
 

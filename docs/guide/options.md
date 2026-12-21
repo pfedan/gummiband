@@ -110,9 +110,9 @@ over the preset when you give it. It changes no other option, and no hint.
 
 | Preset | Sets | Use it when |
 | --- | --- | --- |
-| `draft` | 4 runs, 1 generation, no geometry generations | You want to know quickly whether the board routes and where it is tight: after a placement, between two tries of an agent. Many clearance violations. |
-| `quick` | 14 runs, 3 generations, no geometry generations | A first result to look at, in about a third of the time of `standard`. |
-| `standard`, the default | 14 runs, 3 generations, 3 geometry generations | A usable board. |
+| `draft` | 4 runs, no local search | You want to know quickly whether the board routes and where it is tight: after a placement, between two tries of an agent. |
+| `quick` | 4 runs, 1 round of the local search | A first result to look at. |
+| `standard`, the default | 4 runs, up to 3 rounds of the local search (`--geometry-generations`) | A usable board. |
 | `final` | `standard`, then 10 minutes of the open end | The last run of a board. In the plugin it keeps improving until you accept. |
 
 Compare options with the preset you will use in the end: a hint that helps the draft may not

@@ -557,8 +557,17 @@ fn same_routes(a: &Router, b: &Router, conns: &[usize]) -> bool {
 /// Judge the geometry of a candidate. Here a violation is a spot and not a piece of track, and
 /// a spot weighs by how much is missing there, so that a search does not chase the number of
 /// pieces in a curve, and a spot that gets better counts before it is gone.
-fn judge(board: &Board, c: &mut Candidate) {
-    let v = check::check(board, &c.geo);
+fn judge(board: &Board, sub: &Substrate, c: &mut Candidate) {
+    let mut v = check::check(board, &c.geo);
+    // Here a track still lies at its neck width all through a neck zone. The finishing steps
+    // widen it where there is room, so a way too narrow for its current counts only if it still
+    // is after that: else the moves go into spots that are none.
+    if v.iter().any(|x| x.is_current()) {
+        let mut wide = c.geo.clone();
+        relax::widen_necks(board, sub, &mut wide);
+        v.retain(|x| !x.is_current());
+        v.extend(check::check(board, &wide).into_iter().filter(|x| x.is_current()));
+    }
     let spots = check::spots(&v);
     let mut nets: Vec<_> = v.iter().flat_map(|x| [Some(x.nets.0), x.nets.1]).flatten().collect();
     nets.sort_unstable();
@@ -660,6 +669,9 @@ fn clear_ways(r: &mut Router, aim: &Aim, conns: &mut Vec<usize>, lost: &mut Vec<
         lost.extend(todo[1..].iter().copied().filter(|&cj| !r.route_one(cj)));
     }
 }
+
+/// Generations a round of the local search has at least.
+const LEAST_ROUND: usize = 4;
 
 /// `n` moves from `make`, in order, and the mutants they come to, on all cores.
 fn generation_of<'a>(
@@ -769,7 +781,7 @@ fn settled<'a>(
         return None;
     }
     let mut cand = candidate(board, &r, geo, routed, s.cand.cfg.clone(), generation);
-    judge(board, &mut cand);
+    judge(board, sub, &mut cand);
     tr.mark(3);
     let nets: Vec<u32> = conns.iter().map(|&ci| r.conns[ci].net).collect();
     if !loose_ends(board, &cand.geo, &nets).is_empty() {
@@ -1088,7 +1100,7 @@ fn relax_all(board: &Board, sub: &Substrate, c: &mut Candidate, cfg: &relax::Rel
     c.geo.vias.iter_mut().for_each(|v| v.resting = v.origin.is_some());
     relax::relax(board, sub, &mut c.geo, cfg);
     measure_length(board, c);
-    judge(board, c);
+    judge(board, sub, c);
 }
 
 /// Where a pass that pushes had no room, the nets in trouble go on with the normal reserve, the
@@ -1114,7 +1126,7 @@ fn settle(board: &Board, sub: &Substrate, c: &mut Candidate, best: &Candidate, c
             .for_each(|v| v.resting = v.origin.is_some() || !bad.contains(&v.net));
         relax::relax(board, sub, &mut c.geo, &cfg);
         measure_length(board, c);
-        judge(board, c);
+        judge(board, sub, c);
     }
 }
 
@@ -1155,7 +1167,7 @@ fn clean_spots(board: &Board, sub: &Substrate, best: &Candidate, log: bool) -> O
             .for_each(|v| v.resting = v.origin.is_some() || !bad.contains(&v.net));
         relax::relax(board, sub, &mut c.geo, &cfg);
         measure_length(board, &mut c);
-        judge(board, &mut c);
+        judge(board, sub, &mut c);
         if log {
             eprintln!(
                 "clean: {} spots flaw {:.0}, from {} spots flaw {:.0}",
@@ -1185,7 +1197,7 @@ pub(crate) fn make_room(
     reserve: f64,
 ) -> Option<Candidate> {
     let mut before = best.clone();
-    judge(board, &mut before);
+    judge(board, sub, &mut before);
     let mut c = before.clone();
     let plain: Vec<(f64, Vec<crate::geom::Rect>)> = c.geo.tracks.iter().map(|t| (t.width, t.necks.clone())).collect();
     c.geo
@@ -1229,7 +1241,7 @@ pub(crate) fn make_room(
         t.width = w;
         t.necks = necks;
     }
-    judge(board, &mut c);
+    judge(board, sub, &mut c);
     settle(board, sub, &mut c, &before, &cfg);
     if knobs::log(knobs::Log::Open) {
         eprintln!(
@@ -1248,7 +1260,7 @@ pub(crate) fn make_room(
 /// is none. It stays if it costs nothing.
 pub(crate) fn give_air(board: &Board, sub: &Substrate, best: &Candidate, air: f64) -> Option<Candidate> {
     let mut before = best.clone();
-    judge(board, &mut before);
+    judge(board, sub, &mut before);
     let mut c = before.clone();
     let base = relax::RelaxConfig::default();
     let cfg = relax::RelaxConfig {
@@ -1277,7 +1289,7 @@ pub(crate) fn give_air(board: &Board, sub: &Substrate, best: &Candidate, air: f6
 
 /// The state of the search on the relaxed candidate `c` of the run that left the router `r`.
 /// None if the copper of `c` is not that of the router, track by track.
-fn taken_up<'a>(board: &'a Board, mut r: Router<'a>, c: &Candidate) -> Option<State<'a>> {
+fn taken_up<'a>(board: &'a Board, sub: &Substrate, mut r: Router<'a>, c: &Candidate) -> Option<State<'a>> {
     r.cfg.hotspots = Default::default();
     r.cfg.taps = true;
     let (fresh, segs, sites) = if r.soft_on {
@@ -1303,7 +1315,7 @@ fn taken_up<'a>(board: &'a Board, mut r: Router<'a>, c: &Candidate) -> Option<St
         c.cfg.clone(),
         c.stats.generation,
     );
-    judge(board, &mut cand);
+    judge(board, sub, &mut cand);
     let mut s = State {
         router: r,
         cand,
@@ -1400,13 +1412,15 @@ pub(crate) fn run(
         search.open_via_cost.max(0.0).to_bits(),
         std::sync::atomic::Ordering::Relaxed,
     );
-    let Some(mut best) = taken_up(board, router, &start) else {
+    let Some(mut best) = taken_up(board, sub, router, &start) else {
         eprintln!("local search: the copper is not that of the run, nothing to improve on");
         return (start, Vec::new());
     };
     let moves = knobs::OPEN_POP.num::<usize>().max(1);
     let per_round = (best.router.conns.len() as f64 * knobs::LOCAL_WORK.num::<f64>() / moves as f64).ceil() as usize;
-    let budget = rounds * per_round;
+    // a few nets to finish are few connections, but no small search
+    let per_round = per_round.max(LEAST_ROUND);
+    let mut budget = rounds * per_round;
     let open = search.open_end.is_some();
     let local = relax::RelaxConfig {
         iterations: knobs::LOCAL_IT.num::<f64>() as usize,
@@ -1423,6 +1437,7 @@ pub(crate) fn run(
     let mut front = Front::default();
     front.offer(&best.cand, &best.cand);
     let mut mark = Mark::of(&best.cand);
+    let mut round_mark = Mark::of(&best.cand);
     let mut stale = 0;
     let mut generation = 0;
     // a side branch and the generations it has left; every one that fails makes the next bolder
@@ -1434,9 +1449,9 @@ pub(crate) fn run(
     let mut focus = Focus::new(best.router.conns.len());
     let ideas = *ideas();
     // benchmarks: a fixed number of generations instead of a stop from outside
-    let limit = budget as f64 + knobs::OPEN_GENERATIONS.get().unwrap_or(f64::INFINITY);
+    let extra = knobs::OPEN_GENERATIONS.get().unwrap_or(f64::INFINITY);
     let go_on = || !search.stopped();
-    while !search.stopped() && (generation < budget || open && (generation as f64) < limit) {
+    while !search.stopped() && (generation < budget || open && ((generation - budget) as f64) < extra) {
         if generation == budget {
             // tells a front end that the normal search is over (a time budget starts here)
             search.report(OPEN_END_PHASE, &best.cand);
@@ -1556,6 +1571,14 @@ pub(crate) fn run(
                 side = Some((s, left - 1));
             }
         }
+        // a round without a noticeable gain is the last one
+        if generation < budget && generation % per_round == 0 {
+            let now = Mark::of(&best.cand);
+            if !round_mark.beaten_by(&now) {
+                budget = generation;
+            }
+            round_mark = now;
+        }
         // now and then the whole board, also what has been asleep all the time
         if generation % tighten_every == 0 || generation == budget {
             if let Some(c) = clean_spots(board, sub, &best.cand, log) {
@@ -1627,15 +1650,13 @@ pub(crate) fn run(
             },
         );
     }
-    let mut others = front.others(&best.cand);
-    // soft copper slept and woke for the passes here (finishing nets): the file gets again what
-    // lies elsewhere than in it
-    if !board.soft.chains.is_empty() {
-        crate::import::rest_in_place(board, &mut best.cand.geo);
-        others
-            .iter_mut()
-            .for_each(|c| crate::import::rest_in_place(board, &mut c.geo));
-    }
+    // the choice is for a user who waited for it, a plain run gives one board
+    let mut others = if open { front.others(&best.cand) } else { Vec::new() };
+    // copper slept and woke for the passes here: only soft copper that lies as in the file rests
+    crate::import::rest_in_place(board, &mut best.cand.geo);
+    others
+        .iter_mut()
+        .for_each(|c| crate::import::rest_in_place(board, &mut c.geo));
     (best.cand, others)
 }
 
@@ -2350,17 +2371,65 @@ mod tests {
     fn the_open_end_improves_and_repeats() {
         let b = twisted_board();
         let start = run_to(&b, 0);
-        let res = run_to(&b, 60);
+        let res = run_to(&b, 20);
         assert_eq!(res.stats.routed, res.stats.conns, "{:?}", res.stats.unrouted);
         let cost = |r: &crate::RouteResult| r.stats.cost() + check::check(&b, &r.geometry).len() as f64 * 1000.0;
         assert!(cost(&res) <= cost(&start), "{} > {}", cost(&res), cost(&start));
         assert!(loose_ends(&b, &res.geometry, &all_nets(&b)).is_empty());
         let again_router = rebuild_pieces(&b);
         assert_eq!(again_router, 1);
-        let again = run_to(&b, 60);
+        let again = run_to(&b, 20);
         assert_eq!(res.geometry.vias.len(), again.geometry.vias.len());
         let pts = |r: &crate::RouteResult| r.geometry.tracks.iter().flat_map(|t| t.pts.clone()).collect::<Vec<_>>();
         assert_eq!(pts(&res), pts(&again));
+    }
+
+    /// The local search of a normal run repeats itself on any number of threads: its budget is
+    /// counted in moves, and what counts of a generation is the order of the moves.
+    #[test]
+    fn the_local_search_is_the_same_on_any_number_of_threads() {
+        let b = twisted_board();
+        let on = |threads: usize| {
+            let search = SearchConfig {
+                population: 4,
+                generations: 0,
+                geometry_generations: 2,
+                frames: false,
+                watch: None,
+                progress: None,
+                seed: None,
+                open_end: None,
+                air: 0.0,
+                prefer_width: 0.0,
+                open_via_cost: crate::DEFAULT_OPEN_VIA_COST,
+            };
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+            pool.install(|| route_board(&b, &SubstrateConfig::default(), &RouterConfig::default(), &search).1)
+        };
+        let (one, three) = (on(1), on(3));
+        assert_eq!(one.stats.routed, one.stats.conns, "{:?}", one.stats.unrouted);
+        let pts = |r: &crate::RouteResult| r.geometry.tracks.iter().flat_map(|t| t.pts.clone()).collect::<Vec<_>>();
+        assert_eq!(pts(&one), pts(&three));
+        assert!(one.alternatives.is_empty(), "a plain run gives one board");
+        // what the search put to sleep is awake again for the steps after it
+        assert!(one.geometry.tracks.iter().all(|t| !t.resting));
+        assert!(one.geometry.vias.iter().all(|v| !v.resting));
+    }
+
+    /// A target that many moves failed at gets fewer of them, and all of them back once one won.
+    #[test]
+    fn the_moves_leave_a_hopeless_target() {
+        let mut f = Focus::new(2);
+        let p = pt(3.0, 4.0);
+        for _ in 0..24 {
+            f.learn(Target::Spot(p), false);
+            f.learn(Target::Conn(1), false);
+        }
+        assert!(f.spot(p) < 0.3 && f.spot(pt(9.0, 4.0)) == 1.0);
+        assert!(f.open(1) < 0.5 && f.conn(1) < f.open(1) && f.open(0) == 1.0);
+        f.learn(Target::Spot(p), true);
+        f.learn(Target::Conn(1), true);
+        assert!(f.spot(p) == 1.0 && f.open(1) == 1.0);
     }
 
     /// One layer. Net A may go through a tunnel with room for one track or around it; net B has
@@ -2459,7 +2528,7 @@ mod tests {
         let (geo, segs, sites) = r.tagged_geometry();
         let routed = r.conn_segs.iter().filter(|c| !c.is_empty()).count();
         let mut cand = candidate(b, &r, geo, routed, cfg, 0);
-        judge(b, &mut cand);
+        judge(b, sub, &mut cand);
         let mut s = State {
             router: r,
             cand,

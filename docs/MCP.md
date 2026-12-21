@@ -696,7 +696,7 @@ adjusted silently. An option with a fixed list of words (`scope`, `preset`, `pai
 the text comes from the same table as the CLI's `--help`. An argument in the spelling of an
 earlier version still works: the result is the same, and `notes` says what to write now
 ([Old spellings](#old-spellings-of-route)). The defaults: `preset` `"standard"` (how much
-search the route gets, see below), `runs` 14 (a constant, so results do not depend on the machine), `generations` 3,
+search the route gets, see below), `runs` 4 (a constant, so results do not depend on the machine), `generations` 0,
 `geometry_generations` 3 (these three and `open_end_seconds` are what the preset says), `via_pitch` 0.5 mm, `via_cost` 3.0, `layer_dirs` 0.5 (preferred
 directions per layer for every third run, 0 = off), `pairs` `"off"` (how the two nets of a
 differential pair are laid: `"off"` each on its own; `"pull"`, experimental: the search keeps
@@ -754,10 +754,10 @@ nothing else changes.
 
 | `preset` | `runs` | `generations` | `geometry_generations` | `open_end_seconds` | Pick it for |
 | --- | --- | --- | --- | --- | --- |
-| `"draft"` | 4 | 1 | 0 | 0 | the quickest look at whether the board routes and where it is tight, between two tries of a placement; many clearance violations |
-| `"quick"` | 14 | 3 | 0 | 0 | a first result on a real board, in about a third of the time of `"standard"`; many more clearance violations |
-| `"standard"` | 14 | 3 | 3 | 0 | a usable board; the default |
-| `"final"` | 14 | 3 | 3 | 600 | the last run of a board: the open end improves the result for 10 minutes; not with `pairs` `"band"` |
+| `"draft"` | 4 | 0 | 0 | 0 | the quickest look at whether the board routes and where it is tight, between two tries of a placement |
+| `"quick"` | 4 | 0 | 1 | 0 | a first result on a real board: the drafts and one round of the local search |
+| `"standard"` | 4 | 0 | 3 | 0 | a usable board; the default |
+| `"final"` | 4 | 0 | 3 | 600 | the last run of a board: the local search goes on for 10 minutes; not with `pairs` `"band"` |
 
 `scope` says what of the copper on the board stays, and what is laid:
 
@@ -789,7 +789,7 @@ What hangs on the scope when a call does not say otherwise:
   Elsewhere both are off and asking for them is refused. With `open_end_seconds` the tries of
   `give` run without the open end, and the one kept goes on open ended for the budget.
 - `move_parts`: default true with `"fresh"` and `"keep_locked"`, false with `"finish"` and
-  `"reroute"`. The geometry generations may shift parts next to clearance problems and open
+  `"reroute"`. The route may shift parts next to clearance problems and open
   connections, while the routed copper follows like rubber bands (as `--move-parts` of the
   CLI). With `drift` (default false) the tracks also push and pull the parts where nothing is
   wrong, like rubber bands on floes, so that the copper gets shorter; parts shove each other

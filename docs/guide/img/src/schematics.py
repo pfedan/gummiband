@@ -184,10 +184,10 @@ def topology_geometry():
 def search_pipeline():
     s = Svg(860, 250)
     boxes = [
-        ("Portfolio", "14 runs, each with", "its own order"),
-        ("Generations", "mutate the best", "order, judged by topology"),
+        ("Drafts", "4 of the whole", "board, side by side"),
+        ("Negotiation", "connections settle", "who goes where"),
         ("Geometry", "pull taut, arcs,", "clearance check"),
-        ("Geometry gens.", "search judged by", "the drawn tracks"),
+        ("Local search", "lay small parts again,", "many at a time"),
         ("Keep improving", "optional open end", "until you accept"),
         ("Finishing", "widen, 45 degrees,", "length tuning"),
     ]
@@ -209,7 +209,7 @@ def search_pipeline():
     s.line(x0 + 2 * (w + gap), 168, x0 + 4 * (w + gap) - gap, 168, BOT, 2)
     s.text(x0 + 4 * (w + gap) + w + gap / 2, 180, "after the search", 12, ACCENT, "middle", "bold")
     s.line(x0 + 4 * (w + gap), 168, x0 + 6 * (w + gap) - gap, 168, ACCENT, 2)
-    s.text(18, 220, "Best candidate: fewest open connections, then fewest violations, then fewest vias and the shortest length.", 12, MUTED)
+    s.text(18, 220, "Best result: fewest open connections, then fewest violations, then fewest vias and the shortest length.", 12, MUTED)
     s.save("search-pipeline.svg")
 
 

@@ -382,7 +382,7 @@ knobs! {
         "Benchmarks: the open end stops by itself after this many generations.";
     OPEN_POP = "GB_OPEN_POP", Experiment, Num, "24",
         "Local search: moves per generation. All that win count, so a large generation wastes little and keeps the cores busy.";
-    LOCAL_WORK = "GB_LOCAL_WORK", Experiment, Num, "4",
+    LOCAL_WORK = "GB_LOCAL_WORK", Experiment, Num, "1",
         "Local search: moves per round (`--geometry-generations`) for every connection of the board.";
     LOCAL_IT = "GB_LOCAL_IT", Experiment, Num, "160",
         "Open end: relaxation rounds of a mutant.";

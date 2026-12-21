@@ -51,16 +51,19 @@ Standing decisions of the project owner, kept here so that they survive any sess
   keeping the cores busy comes first, and its results may change with the way the mutants are
   scheduled, also with the timing. Its present scheduling still repeats the same seed and last
   generation at any thread count.
-- Late search works on the result, not on the routing order. Moving a connection in the order
-  routes the whole board again and loses what is good, so an open ended run takes out a few
-  connections around one spot, lays them again and relaxes what they touch. Bolder side branches
+- The search works on the result, not on the routing order. Moving a connection in the order
+  routes the whole board again and loses what is good, so after a few drafts the local search takes
+  out a few connections around one spot, lays them again and relaxes what they touch, in many places
+  at a time, and every win counts that does not touch another (2026-12-21; before, only an open
+  ended run did so, with one win per generation, and a plain run routed whole boards in its
+  geometry generations). The open end is the same search without a limit. Bolder side branches
   may first get worse; a connection is never given up, and one more counts only if it does not
   bring two shorts.
 - Wider tracks are a step after the routing (`--prefer-width`), not a higher class width: the
   topology keeps the narrow capacity, so the search is not harder, and a track only grows where
   the finished copper leaves room. Classes other than the default are left alone.
-- In the open end a violation is a spot, weighed by what is missing. Counting pieces of track
-  made the search chase the number of pieces in a curve. Plain runs keep their count.
+- In the local search a violation is a spot, weighed by what is missing. Counting pieces of track
+  made the search chase the number of pieces in a curve.
 - The open end runs combination A by default (2026-11-01): the via price of a move drawn by a
   bandit, a quarter of the moves aimed at expensive connections, hopeless mutants dropped before
   their relaxation. The night series measured 12 % and 15 % less cost after 20 minutes on
@@ -82,9 +85,9 @@ Standing decisions of the project owner, kept here so that they survive any sess
   VBUS_F, 2026-11-01), even where KiCad's DRC would let it pass; the neck ends at the edge of the
   courtyard, and a layer change on such a way gets the vias that carry its current (IPC-2221; the
   current check of PR #43 found single 0.4 mm vias on the 4.1 A paths of the finished board).
-  Parts move by default since PR #40. Third step: when the whole plain search leaves a few
-  connections open (at most 15 %), a second search negotiates and the better result counts; a
-  search that completes the board stays as it is. Fourth step: finishing nets open ended, with
+  Parts move by default since PR #40. Third step: three of four
+  drafts negotiate, at a via price that says what a via is worth, and the best draft counts (since
+  2026-12-21; before, a second search negotiated only where the plain one left connections open). Fourth step: finishing nets open ended, with
   shove and give; the tries of give run without the open end, and the one kept goes on open
   ended. The via in a pad as a gene of the search waits for a board that needs it: once the
   search negotiates, none of the bench boards does (2026-11-01).
@@ -93,8 +96,9 @@ Standing decisions of the project owner, kept here so that they survive any sess
 - Copper does not have to lie at the limit: `--air` gives it a reserve where there is room. On by
   default only in open ended runs, so that plain runs stay as they are.
 - Defaults aim at a usable board, not at the quickest run: CLI, MCP server and plugin route
-  with 3 geometry generations, which cost about 2 to 3 times the time of none and remove most
-  clearance violations. 0 stays available as the quick draft. `place` makes one placement by
+  with 4 drafts and up to 3 rounds of the local search. 0 rounds stay available as the quick draft.
+  The budget of the rounds is counted in moves per connection, never by the clock, and a round
+  without a noticeable gain is the last. `place` makes one placement by
   default, because the crossings it selects by say almost nothing about the routed result.
 - A block is a group of parts with its locked copper that moves only as a whole.
 - Layer preferred directions are a portfolio dimension, not only an option.
@@ -177,10 +181,9 @@ Standing decisions of the project owner, kept here so that they survive any sess
 - A preset is a name for values of options that exist, never a setting of its own (2026-11-11).
   `preset` = `draft`, `quick`, `standard` or `final` sets `runs`, `generations`,
   `geometry_generations` and `open_end_seconds`; each of the four wins over it when given, and
-  the default `standard` is the defaults of old, so a route without a preset is unchanged. The
-  values are defined once (`gummiband_app::Preset`), each was measured or is a default: `draft`
-  is what the benchmark suite routes with, `quick` leaves out the geometry generations, `final`
-  adds the 10 minutes of open end in which the LED controller had 93 % of its saving. Presets
+  the default is `standard`. The values are defined once (`gummiband_app::Preset`): `draft` is the
+  drafts alone, which the benchmark suite routes with, `quick` adds one round of the local search,
+  `standard` up to three, `final` 10 minutes of open end. Presets
   for kinds of boards (hints, pair modes) are left out on purpose: none of those wins on every
   board, and a second kind of preset under the same name would hide that.
 - A renamed option keeps working under its old spelling for a while: it is mapped onto the new

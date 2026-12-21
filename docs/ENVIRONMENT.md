@@ -99,7 +99,7 @@ Seeds and limits for benchmarks, constants under test, and ideas that are off by
 | `GB_GPU` | set to anything | off | Relaxation rounds on the GPU; needs a binary built with the `gpu` feature. |
 | `GB_OPEN_GENERATIONS` | value | no limit | Benchmarks: the open end stops by itself after this many generations. |
 | `GB_OPEN_POP` | number | 24 | Local search: moves per generation. All that win count, so a large generation wastes little and keeps the cores busy. |
-| `GB_LOCAL_WORK` | number | 4 | Local search: moves per round (`--geometry-generations`) for every connection of the board. |
+| `GB_LOCAL_WORK` | number | 1 | Local search: moves per round (`--geometry-generations`) for every connection of the board. |
 | `GB_LOCAL_IT` | number | 160 | Open end: relaxation rounds of a mutant. |
 | `GB_TIGHTEN` | number | 24 | Open end: every this many generations the whole board is cleaned and relaxed, also what no move touched. |
 | `GB_BRANCH_AFTER` | number | 24 | Open end: generations without a gain before a side branch starts. |

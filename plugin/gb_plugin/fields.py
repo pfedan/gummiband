@@ -138,9 +138,9 @@ ROUTE_TABS: Tuple = (
         int_field("generations", "Generations:",
                   "Rounds of the order search after the first runs, judged by routed connections, "
                   "vias and length.", 0, 50),
-        int_field("geometry_generations", "Geometry generations:",
-                  "Search rounds judged by the clearance check of the drawn tracks. 0 is fastest, "
-                  "more is cleaner; each costs about one routing pass.", 0, 20),
+        int_field("geometry_generations", "Local rounds:",
+                  "Rounds that lay small parts of the copper again, many places at a time, and "
+                  "keep what is better. 0 is fastest; a round that gains nothing is the last.", 0, 20),
         Field("until_stop", "Keep improving until I accept the result",
               "After the search the router keeps working on the result: fewer vias, fewer "
               "violations, sometimes the last connections. A window shows how it goes and "
@@ -157,8 +157,8 @@ ROUTE_TABS: Tuple = (
                     "classes grow to the opt of a track_width custom rule.",
                     0, 5, 0.05),
         Field("move_parts", "Let parts shift to open channels",
-              "The geometry generations may shift parts next to clearance problems and open "
-              "connections, so it needs at least one of them; the routed tracks follow like "
+              "The route may shift parts next to clearance problems and open "
+              "connections, so it needs at least one local round; the routed tracks follow like "
               "rubber bands. On by default. Locked footprints, connectors, modules, mounting "
               "holes, switches, jumpers and test points stay. The moves arrive in the same undo "
               "step. Not where all copper stays: there the parts stay too.",
