@@ -1401,6 +1401,8 @@ pub fn route_fixed(
                 seed: i as u64,
                 fanout_first: i % 2 == 0,
                 negotiate,
+                // the two rip-ups win on different boards, so the drafts have both
+                ripup_cut: negotiate > 0 && i % 4 == 1,
                 via_cost: base.via_cost * spread * if dear && negotiate > 0 { NEGOTIATED_VIA } else { 1.0 },
                 // the via pass comes later, on the finalists alone
                 via_pass: 0.0,
@@ -1460,6 +1462,9 @@ pub fn route_fixed(
         let genomes: Vec<Genome> = (0..pop).map(|_| mutate(best, &mut rng)).collect();
         let cfg = RouterConfig {
             seed: 0,
+            // where every draft left something open, the exact rip-up gets further: a
+            // negotiation leaves the others where they belong, and it does not push that over
+            ripup_cut: best.cfg.negotiate > 0,
             ..best.cfg.clone()
         };
         let lead = search.lead(&format!("generation {generation}"));

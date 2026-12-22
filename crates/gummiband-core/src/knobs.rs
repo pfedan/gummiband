@@ -334,8 +334,6 @@ knobs! {
         "Where the own check finds tracks too near to something and the passage has room for them, the tracks through it are laid again as one group (`spread::spread`): from one side outwards with the clearance and 2 um, lines and arcs, taken only if the check then finds nothing new.";
     LOCAL_RULES = "GB_LOCAL_RULES", Switch, NotZero, "on",
         "Clearance and via rules of a courtyard hold for the search and the geometry steps, not only for the check.";
-    VIA_WALLS = "GB_VIA_WALLS", Switch, Set, "off",
-        "Experiment. In the relaxation a via never comes to rest inside the clearance of a fixed thing (a pad, a hole, kept copper, a keepout): the pushes of the tracks on its other side add up over their pieces and would hold it a few micrometres inside. Where two fixed things leave it no room, it rests between them as before.";
     ZIP = "GB_ZIP", Switch, NotZero, "on",
         "Pairs the search pulled together close up to their gap at the end (`pairs::zip`).";
     GOAL_CHECK = "GB_GOAL_CHECK", Switch, NotZero, "on",
@@ -398,16 +396,12 @@ knobs! {
         "A round of the drift is worth another one when it made the copper shorter by this share (less with a reach of more than 2 mm, in proportion).";
     FLOE_LOG = "GB_FLOE_LOG", Log, Set, "off",
         "Print why each part stopped short in a round of `--move-parts`.";
-    RIPUP_CUT = "GB_RIPUP_CUT", Experiment, Set, "off",
-        "The rip-up of a router run takes out what the open connection runs into on its way through everything, and takes the state back where that costs a connection.";
     AREA_ESCAPE = "GB_AREA_ESCAPE", Experiment, Num, "2",
         "`areas fill`: extra cost in mm for passing right next to a pad of a net left to the fill of its area, while the other nets are laid.";
     AREA_SLACK = "GB_AREA_SLACK", Experiment, Num, "0.035",
         "`areas fill`: added to every clearance of the fill when the model runs inside the search, in mm; more of it and the search counts on wider strips of fill only.";
     SKEW_WEIGHT = "GB_SKEW_WEIGHT", Experiment, Num, "0.5",
         "Weight of a mm of skew need in the cost of a candidate.";
-    ROUND_EXACT = "GB_ROUND_EXACT", Experiment, Set, "off",
-        "Search: room next to round copper is measured from the circle, not from the corners of the polygon around it.";
     SHIFT = "GB_SHIFT", Experiment, Value, "unset",
         "CLI `route`, debugging: `R8:0.3,0;C4:0,-0.2` routes the board with these parts shifted by mm.";
     CC_GAP = "GB_CC_GAP", Experiment, Value, "the gap of `place`",

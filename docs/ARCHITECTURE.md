@@ -345,7 +345,8 @@ each layer stays planar by construction.
 - Rip-up and reroute of connections near a failed one, via-in-pad as a last resort for
   fan-outs. What gives way is a guess: the connections that pass within a millimetre or so of
   the straight line of the failed one (`Router::blockers`), up to six, whatever comes of it.
-  Experimental (`RouterConfig::ripup_cut`, `GB_RIPUP_CUT`, off by default): the failed
+  The exact rip-up (`RouterConfig::ripup_cut`) in one of the drafts that negotiate, and in the
+  order generations of a draft that negotiated: the failed
   connection looks for its way through everything at the price of a crossing
   (`Router::way_through`, as the open end and the area pass do), and what it runs into gives
   way, nothing else; if it still finds no way, it looks again from there, up to three times.
@@ -353,7 +354,8 @@ each layer stays planar by construction.
   many with the failed one still open (`Router::rip_cut`): a rip-up may move an open
   connection to another place and never adds one. It applies while at most 15 % of the
   connections are open (or eight); beyond that the board has more connections than room and
-  the guess is as good and cheaper. Numbers in `MILESTONES.md`.
+  the guess is as good and cheaper. The two win on different boards, see "Fewer options" in
+  `MILESTONES.md`.
 
 ### Negotiated routing
 

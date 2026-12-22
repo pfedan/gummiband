@@ -67,7 +67,6 @@ Each turns off a behaviour that is on by default (or, for the `GB_NO_*` names, a
 | `GB_PIVOT_ARCS` | `0` turns it off | on | The finished copper gets its last form from its pivots (`relax::pivot_pass`): one arc around each pad corner, via or bundle a track bends around, with the radius of what lies between, and tangent lines. A track keeps the corners the shortcuts gave it where such an arc or line comes too close, and where the own check finds something new. |
 | `GB_SPREAD` | `0` turns it off | on | Where the own check finds tracks too near to something and the passage has room for them, the tracks through it are laid again as one group (`spread::spread`): from one side outwards with the clearance and 2 um, lines and arcs, taken only if the check then finds nothing new. |
 | `GB_LOCAL_RULES` | `0` turns it off | on | Clearance and via rules of a courtyard hold for the search and the geometry steps, not only for the check. |
-| `GB_VIA_WALLS` | set to anything | off | Experiment. In the relaxation a via never comes to rest inside the clearance of a fixed thing (a pad, a hole, kept copper, a keepout): the pushes of the tracks on its other side add up over their pieces and would hold it a few micrometres inside. Where two fixed things leave it no room, it rests between them as before. |
 | `GB_ZIP` | `0` turns it off | on | Pairs the search pulled together close up to their gap at the end (`pairs::zip`). |
 | `GB_GOAL_CHECK` | `0` turns it off | on | A search asks early whether its goal is shut in. The results are the same without, only slower. |
 | `GB_CUTS` | `0` turns it off | on | The search counts the tracks across the second diagonal of two triangles as it counts them on an edge, where both ends of that cut are fixed copper: two tracks do not go through a gap between two pads that has room for one. |
@@ -106,11 +105,9 @@ Seeds and limits for benchmarks, constants under test, and ideas that are off by
 | `GB_PLACE_SEARCHES` | number | 2 | How many of those rounds may route the board anew on the shifted parts. |
 | `GB_FLOE_ROUNDS` | number | 6 | Rounds in which the tracks push and pull the movable parts before the copper is finished (`--move-parts` with drift). |
 | `GB_FLOE_GAIN` | number | 0.01 | A round of the drift is worth another one when it made the copper shorter by this share (less with a reach of more than 2 mm, in proportion). |
-| `GB_RIPUP_CUT` | set to anything | off | The rip-up of a router run takes out what the open connection runs into on its way through everything, and takes the state back where that costs a connection. |
 | `GB_AREA_ESCAPE` | number | 2 | `areas fill`: extra cost in mm for passing right next to a pad of a net left to the fill of its area, while the other nets are laid. |
 | `GB_AREA_SLACK` | number | 0.035 | `areas fill`: added to every clearance of the fill when the model runs inside the search, in mm; more of it and the search counts on wider strips of fill only. |
 | `GB_SKEW_WEIGHT` | number | 0.5 | Weight of a mm of skew need in the cost of a candidate. |
-| `GB_ROUND_EXACT` | set to anything | off | Search: room next to round copper is measured from the circle, not from the corners of the polygon around it. |
 | `GB_SHIFT` | value | unset | CLI `route`, debugging: `R8:0.3,0;C4:0,-0.2` routes the board with these parts shifted by mm. |
 | `GB_CC_GAP` | value | the gap of `place` | CLI `route --clear-corridors`: gap between the parts placed again, in mm. |
 | `GB_CC_HALO` | value | the halo of `place` | CLI `route --clear-corridors`: halo around the parts placed again, in mm. |

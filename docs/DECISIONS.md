@@ -216,5 +216,12 @@ Standing decisions of the project owner, kept here so that they survive any sess
 - Refactorings must keep `bench/hashes.txt` unchanged (`bench/hashes.sh --check`, the quick set
   runs in CI). The reference is only rewritten (`--update`) together with a change that is meant
   to alter results, and the commit says so.
+- An option of `route` says what the user wants of the board (scope, fixed parts, pairs, areas,
+  widths) or how much time the search may take (`--preset`). How the router gets there is its own
+  decision. A new way of searching is measured over all boards and several seeds, and then it is
+  either what the router does or it goes with its code; it does not stay behind a switch.
+- An experiment behind a `GB_` variable has an entry in `docs/MILESTONES.md` with what it is
+  measured against, and is decided with the change that measures it. Numbers nobody turned in a
+  measurement are constants, not variables.
 - User documentation lives in the main README and `docs/`, user centred, in English.
 - Jetson Orin is not a test or benchmark board until the owner explicitly says so.
