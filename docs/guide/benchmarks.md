@@ -19,8 +19,8 @@ bench/run_suite.sh                 # all boards
 bench/run_suite.sh bus qfn_fanout  # some of them
 ```
 
-The script builds the CLI, routes every board into `bench/boards/out/` (4 runs, 1 generation, no
-geometry generations, 4 threads by default; override with `RUNS`, `GENERATIONS`,
+The script builds the CLI, routes every board into `bench/boards/out/` (4 runs, no generations, no
+rounds of the local search, 4 threads by default; override with `RUNS`, `GENERATIONS`,
 `GEOMETRY_GENERATIONS`, `RAYON_NUM_THREADS`, `ROUTE_ARGS`,
 `TIMEOUT`), runs the KiCad DRC on each result and prints a table: connections routed, vias,
 length, wall time, the router's own violations and the DRC counts (unconnected, clearance,
@@ -208,6 +208,6 @@ at all (-0.01). So `--placements` judges with the settings of the route itself.
 ## Placement variants
 
 `bench/place/make-variants.sh` and `route-variants.sh` build and route the LED controller
-controller in a smaller rectangle, a square and a circle with the `variants` example of the
+in a smaller rectangle, a square and a circle with the `variants` example of the
 `gummiband-place` crate, as extra boards for the search. See
 [bench/place/README.md](../../bench/place/README.md).

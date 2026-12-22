@@ -218,18 +218,17 @@ struct RouteArgs {
     /// turns with the wide track, in place of the circle around both.
     #[arg(long)]
     via_pairs: bool,
-    /// Rounds of negotiated routing from the start, in a second search next to the plain one.
-    /// Connections may overfill edges and cross for a rising price, see docs/ARCHITECTURE.md.
-    /// With 0 the search negotiates on its own when the plain one leaves a few connections
-    /// open (GB_AUTO_NEGOTIATE=0 switches that off).
+    /// Every draft negotiates, with this many rounds: connections may overfill edges and cross
+    /// for a rising price, see docs/ARCHITECTURE.md. With 0 three of four drafts do, with 20
+    /// rounds (GB_AUTO_NEGOTIATE=0: none).
     #[arg(long, default_value_t = defaults::NEGOTIATE)]
     negotiate: usize,
-    /// Generations of the evolutionary order search after the portfolio. [default: what
-    /// --preset says, 3 with standard]
+    /// Generations of the order search after the drafts, at most this many and only while
+    /// connections are open. [default: what --preset says, 3 with standard]
     #[arg(long)]
     generations: Option<usize>,
-    /// Generations that select by clearance violations after the geometry step. Each costs
-    /// about one routing pass; 0 is fastest and leaves many more violations. [default: what
+    /// Rounds of the local search: small parts of the copper are laid again, many at a time, and
+    /// what is better stays. 0 is fastest and leaves more vias and violations. [default: what
     /// --preset says, 3 with standard]
     #[arg(long)]
     geometry_generations: Option<usize>,
@@ -255,7 +254,7 @@ struct RouteArgs {
     /// up to the end of the search.
     #[arg(long)]
     report: Option<PathBuf>,
-    /// Let the geometry generations shift parts next to clearance problems and open
+    /// Let the route shift parts next to clearance problems and open
     /// connections; the routed copper follows like rubber bands (locked footprints,
     /// connectors, modules and mounting holes stay). On by default where the board is laid
     /// anew (--scope fresh and keep_locked), off with finish and reroute; this flag insists
@@ -347,7 +346,7 @@ struct RouteArgs {
     /// then finish the best result. Mutants take a few connections around one spot out and
     /// lay them again, the rest of the result stays; when that stops helping, bolder side
     /// branches take over. Results that differ in vias and length are written next to the
-    /// output as alt1, alt2, ... No placement rounds, and no plain search next to --negotiate.
+    /// output as alt1, alt2, ... No placement rounds.
     /// With single nets on kept copper, the tries of --give run first and the one kept goes on
     /// open ended.
     #[arg(long)]
@@ -2042,24 +2041,24 @@ mod tests {
             )
         };
         let (opts, _) = route_args(&[]);
-        assert_eq!(effort(&opts), (14, 3, 3, 0.0));
+        assert_eq!(effort(&opts), (4, 3, 3, 0.0));
         let (opts, _) = route_args(&["--preset", "standard"]);
-        assert_eq!(effort(&opts), (14, 3, 3, 0.0));
+        assert_eq!(effort(&opts), (4, 3, 3, 0.0));
         let (opts, _) = route_args(&["--preset", "draft"]);
-        assert_eq!(effort(&opts), (4, 1, 0, 0.0));
+        assert_eq!(effort(&opts), (4, 0, 0, 0.0));
         let (opts, _) = route_args(&["--preset", "quick"]);
-        assert_eq!(effort(&opts), (14, 3, 0, 0.0));
+        assert_eq!(effort(&opts), (4, 3, 1, 0.0));
         let (opts, until_stop) = route_args(&["--preset", "final"]);
-        assert_eq!(effort(&opts), (14, 3, 3, 600.0));
+        assert_eq!(effort(&opts), (4, 3, 3, 600.0));
         assert!(!until_stop && opts.open_end(until_stop));
         let (opts, _) = route_args(&["--preset", "draft", "--runs", "8", "--geometry-generations", "1"]);
-        assert_eq!(effort(&opts), (8, 1, 1, 0.0));
+        assert_eq!(effort(&opts), (8, 0, 1, 0.0));
         let (opts, _) = route_args(&["--preset", "final", "--open-end-seconds", "0"]);
-        assert_eq!(effort(&opts), (14, 3, 3, 0.0));
-        // the settings of the hash lists are the draft
-        let (hashes, _) = route_args(&["--runs", "4", "--generations", "1", "--geometry-generations", "0"]);
+        assert_eq!(effort(&opts), (4, 3, 3, 0.0));
+        // the settings of the benchmark suite are the draft
+        let (suite, _) = route_args(&["--runs", "4", "--generations", "0", "--geometry-generations", "0"]);
         let (draft, _) = route_args(&["--preset", "draft"]);
-        assert_eq!(effort(&hashes), effort(&draft));
+        assert_eq!(effort(&suite), effort(&draft));
         let e = route_line(&["--preset", "fast"]).unwrap_err();
         assert!(
             e.contains("--preset must be draft, quick, standard or final, not \"fast\""),
@@ -2072,7 +2071,7 @@ mod tests {
             .clone()
             .render_long_help()
             .to_string();
-        assert!(help.contains("runs 4, generations 1, geometry_generations 0"), "{help}");
+        assert!(help.contains("runs 4, generations 0, geometry_generations 0"), "{help}");
     }
 
     /// The pair options: one mode with its words, and the sub-options under their names.

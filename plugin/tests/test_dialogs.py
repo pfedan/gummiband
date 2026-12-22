@@ -63,7 +63,7 @@ class DialogTest(unittest.TestCase):
         self.choose(form, "preset", "draft")
         self.assertEqual((form.controls["runs"].GetValue(), form.controls["generations"].GetValue(),
                           form.controls["geometry_generations"].GetValue(),
-                          form.controls["until_stop"].GetValue()), (4, 1, 0, False))
+                          form.controls["until_stop"].GetValue()), (4, 0, 0, False))
         self.assertFalse(form.controls["open_via_cost"].IsEnabled())
         # a value of one's own makes it custom
         form.controls["runs"].SetValue(8)

@@ -1048,12 +1048,12 @@ pub struct RouteIn {
     /// several chips. To decide yourself what moves, use track_corridors and place_parts
     /// instead. Not with scope "finish" or "reroute".
     pub clear_corridors: Option<bool>,
-    /// Generations of the evolutionary order search after the portfolio (default: what
-    /// `preset` says, 3 with "standard").
+    /// Generations of the order search after the drafts, at most this many and only while
+    /// connections are open (default: what `preset` says, 3 with "standard").
     pub generations: Option<usize>,
-    /// Generations that select by clearance violations after the geometry step (default: what
-    /// `preset` says, 3 with "standard", as the CLI and the plugin; 0 is about three times
-    /// faster and leaves many more violations).
+    /// Rounds of the local search, which lays small parts of the copper again and keeps what is
+    /// better (default: what `preset` says, 3 with "standard"; 0 is faster and leaves more vias
+    /// and violations).
     pub geometry_generations: Option<usize>,
     /// Let the routed copper push the parts like ice floes while it follows like rubber bands
     /// (default true with scope "fresh" and "keep_locked", false with "finish" and "reroute",
@@ -1105,9 +1105,8 @@ pub struct RouteIn {
     pub via_pitch: Option<f64>,
     /// Via cost in mm of track (default 3, as the CLI).
     pub via_cost: Option<f64>,
-    /// Rounds of negotiated routing from the start, in a second search (20 works well and takes
-    /// about twice the time). With the default 0 the search negotiates on its own when the plain
-    /// one leaves a few connections open.
+    /// Every draft negotiates, with this many rounds. With the default 0 three of four do, with
+    /// 20 rounds.
     pub negotiate: Option<usize>,
     /// Factor on the via cost in the pass that routes connections with vias again and keeps
     /// what has fewer vias (default 4; 0: off), as `gummiband route --via-pass`.
@@ -4901,17 +4900,17 @@ mod tests {
                 o.open_end_seconds(),
             )
         };
-        assert_eq!(effort(json!({"board": "b1"})), (14, 3, 3, 0.0));
-        assert_eq!(effort(json!({"board": "b1", "preset": "draft"})), (4, 1, 0, 0.0));
-        assert_eq!(effort(json!({"board": "b1", "preset": "quick"})), (14, 3, 0, 0.0));
-        assert_eq!(effort(json!({"board": "b1", "preset": "final"})), (14, 3, 3, 600.0));
+        assert_eq!(effort(json!({"board": "b1"})), (4, 3, 3, 0.0));
+        assert_eq!(effort(json!({"board": "b1", "preset": "draft"})), (4, 0, 0, 0.0));
+        assert_eq!(effort(json!({"board": "b1", "preset": "quick"})), (4, 3, 1, 0.0));
+        assert_eq!(effort(json!({"board": "b1", "preset": "final"})), (4, 3, 3, 600.0));
         assert_eq!(
             effort(json!({"board": "b1", "preset": "final", "open_end_seconds": 30, "runs": 6})),
             (6, 3, 3, 30.0)
         );
         let schema = serde_json::to_value(schemars::schema_for!(RouteIn)).unwrap();
         let text = schema["properties"]["preset"]["description"].as_str().unwrap();
-        assert!(text.contains("\ndraft: runs 4, generations 1, geometry_generations 0, open_end_seconds 0: "));
+        assert!(text.contains("\ndraft: runs 4, generations 0, geometry_generations 0, open_end_seconds 0: "));
         assert!(text.ends_with("Default: standard."));
         for name in ["runs", "generations", "geometry_generations", "open_end_seconds"] {
             let text = schema["properties"][name]["description"].as_str().unwrap();

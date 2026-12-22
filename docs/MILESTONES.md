@@ -1336,3 +1336,70 @@ seeds 0 to 2: Duo 0, 0, 0 (before 1, 1, 1), all 291 connections, 1972, 2041 and 
 2044, 2020, 2031), 207, 206 and 208 vias (before 206, 202, 197). Lichtschnitzel and Injector
 come out the same to the byte. KiCad 10 on the three Duo results: no copper finding, nothing
 unconnected.
+
+## The search works on the result (2026-12-21)
+
+The brief: rethink the order of the steps and what runs in parallel, with the best layout in the
+shortest time as the only goal. Where the time went: a standard run routed whole boards, 14
+drafts, 14 for each of 3 generations and 14 more with their geometry for each of 3 geometry
+generations, and kept one of them each time. The open end, one win per generation, gained more per
+second than any of that.
+
+- **Few drafts, better ones.** 4 instead of 14, three of them negotiate from the start at three
+  times the via price (`NEGOTIATED_VIA`). A plain draft at that price leaves many connections open; a
+  negotiation comes back to them. 8 drafts gave the same boards on Duo and Injector. Before, a
+  negotiated portfolio only ran where the plain one had failed, as a second search.
+- **The local search is part of every run.** It takes over the router and the relaxed copper of the
+  winner instead of routing that order again, works on about 24 spots at a time and keeps every win
+  that touches no other (`improve::merge_wins`). A router is cheap to copy now (`cow::CowVec`).
+  The work is counted in moves per connection, not in seconds, so the result repeats on any machine.
+- **Attention where it pays.** `improve::Focus` remembers spots and connections that many moves
+  failed at. More than half of the time could go into one hopeless spot before.
+- **Whole boards only for the last connections.** Order generations run only while connections are
+  open.
+- **A bug on the way.** The open end left vias marked as resting, and the step that gives a layer
+  change on a power path its extra vias skips those. `import::rest_in_place` sets this right for
+  every end.
+
+Measured with one thread per run, seeds 1 and 2, the preset `standard` before and after. CPU
+seconds include the load of up to four runs side by side. The own check finds no violation in
+any result except where noted.
+
+| Board | Routed | Vias before | Vias now | Length before | Length now | CPU s before | CPU s now |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| LED controller | 346/346 | 300, 296 | 243, 244 | 2308, 2326 | 2390, 2280 | 274, 245 | 199, 215 |
+| Duo | 291/291 | 206, 208 | 176, 176 | 2041, 1950 | 2012, 1980 | 221, 182 | 171, 140 |
+| Injector | 183/183 | 123, 119 | 118, 118 | 809, 789 | 789, 789 | 267, 262 | 49, 46 |
+| Tigard | 290/290 | 119, 118 | 76, 75 | 1783, 1803 | 1904, 1923 | 79, 76 | 159, 141 |
+| Splitflap driver | 201/201 | 80, 80 | 43, 38 | 2662, 2660 | 2745, 2841 | 99, 98 | 86, 94 |
+| ESP-Prog | 45/46 | 13, 13 | 10, 9 | 288, 289 | 309, 328 | 53, 53 | 11, 11 |
+| Sonde U | 66/66 | 1, 1 | 0, 0 | 652, 650 | 633, 632 | 9, 8 | 5, 6 |
+| Arty | 323/323 | 209 (18 findings), 222 | 178, 195 | 3055, 2958 | 2917, 3164 | 2240, 2410 | 273, 300 |
+
+Seconds on 4 threads, seed 1, before and now: LED controller 65 and 69, Duo 60 and 53, Injector 74
+and 17, Tigard 18 and 52, Splitflap driver 17 and 28. The two that are slower had a quick run
+that ended with 1.5 and 1.9 times the vias.
+
+- KiCad 10 on these results: nothing on copper that the stripped input does not have, except the
+  copper sliver on Arty that the version before has as well.
+- Watchy (two layers, more connections than it has room for): 186 and 185 of 192 after 222 and
+  231 CPU seconds. The version before had no result after 20 minutes.
+- Corne: 479 of 480 on both seeds, 219 and 231 vias, 15 and 18 findings at 4 spots, 33 to 35 CPU
+  minutes. The version before was stopped after 56 CPU minutes, still at the geometry of its
+  second search (480/480, 319 vias, 241 findings at that point).
+- **Open: the last connection of Arty.** Seeds 1 to 6 now: seeds 1 and 2 complete, one connection
+  open in the other four, no findings, 5 to 13 CPU minutes. The version before was complete on
+  seeds 1, 2 and 4 (seed 4 with 296 vias; seed 3 had a complete draft in its second search when it
+  was stopped), mostly by the number of whole boards it routed. So on a board this dense the
+  new search is quicker and has fewer vias, but it misses the last connection more often. None of
+  these helped: 5 or 6 order generations instead of 3 and a second one without gain; aimed moves
+  that get bolder while a connection stays open; side branches after 10 generations without a new
+  connection; a negotiation continued on the finished routes (it stops at four supply nets around
+  U6); 8 drafts and as many mutants; mixed via prices in the order generations; a second line of
+  plain runs, 12 per generation (twice the time, 1 of 4 seeds complete); 5 minutes of open end.
+  Another seed is the best next try.
+- Measured and not taken: a start of the local search that weighs findings lightly (one via each)
+  against vias and length. The same boards on eight of nine, Arty seed 2 one connection fewer.
+- Gone with the old flow: the second negotiated search, the geometry generations and the switches
+  `GB_WINDOW`, `GB_MERGE`, `GB_SPOT_FADE`, `GB_GEO_SCREEN`, `GB_FULL` and `GB_NEG_ONLY`. New:
+  `GB_LOCAL_WORK`.

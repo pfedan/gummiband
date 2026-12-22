@@ -157,8 +157,8 @@ Effort knobs, from cheap to expensive:
 
 | Want | Do |
 | --- | --- |
-| more orders tried per phase | `--runs 28` (the default 14 is a constant; runs are spread over the threads) |
-| better order | `--generations 6` |
+| more orders tried per phase | `--runs 8` (the default 4 is a constant; runs are spread over the threads) |
+| the last open connections | another `--seed`, then `--until-stop` |
 | fewer violations in the drawn tracks | `--until-stop`, or more than the default 3 `--geometry-generations` |
 | fewer vias | `--via-cost 5` |
 | shorter tracks, more vias | `--via-cost 1.5` |
@@ -178,7 +178,7 @@ gummiband route board.kicad_pcb -o out.kicad_pcb --scope keep_locked \
     --geometry-generations 3 --fixed U1,Y1
 ```
 
-The geometry generations may shift unlocked parts that sit next to clearance problems or open
+The route may shift unlocked parts that sit next to clearance problems or open
 connections by a small amount to open a channel (`--move-parts`, on by default when the whole
 board is routed; `--no-move-parts` keeps every part where it is). The routed copper goes along like rubber bands:
 the parts move in small steps, the tracks give way within their clearances, and a shift stops

@@ -54,7 +54,7 @@ PCB editor: click the Gummiband button in the plugin toolbar (the action is list
   (`finish`); or everything stays but the nets named in **Nets**, which are laid again
   (`reroute`).
 - **Preset** (default Final): the router's `--preset`, which sets the runs, the generations, the
-  geometry generations and *Keep improving*. The words and what each sets come from the
+  local rounds and *Keep improving*. The words and what each sets come from the
   router's own table (`gb_plugin/route_options.json`, kept equal to it by a test of
   gummiband-app; `cargo run -p gummiband-app --example plugin_table >
   plugin/gb_plugin/route_options.json` writes it anew after a change of the table).

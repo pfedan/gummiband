@@ -249,27 +249,27 @@ pub const OPTIONS: &[OptionDoc] = &[
         &[
             word(
                 "draft",
-                "runs 4, generations 1, geometry_generations 0, open_end_seconds 0: the quickest look at whether the board routes and where it is tight, as the benchmark suite routes; leaves many clearance violations.",
+                "runs 4, generations 0, geometry_generations 0, open_end_seconds 0: the quickest look at whether the board routes and where it is tight: the best of four drafts.",
             ),
             word(
                 "quick",
-                "runs 14, generations 3, geometry_generations 0, open_end_seconds 0: the whole order search without the rounds that select by the clearance check, in about a third of the time of standard and with many more clearance violations: for a first result on a real board.",
+                "runs 4, generations 3, geometry_generations 1, open_end_seconds 0: the drafts and one round of the local search, for a first result on a real board.",
             ),
             word(
                 "standard",
-                "runs 14, generations 3, geometry_generations 3, open_end_seconds 0: the defaults, a usable board in a few minutes.",
+                "runs 4, generations 3, geometry_generations 3, open_end_seconds 0: the defaults, a usable board in about a minute.",
             ),
             word(
                 "final",
-                "runs 14, generations 3, geometry_generations 3, open_end_seconds 600: standard, then the open end improves the result for 10 minutes (fewer vias, fewer violations, sometimes the last connections), for the last run of a board and not with pairs band.",
+                "runs 4, generations 3, geometry_generations 3, open_end_seconds 600: standard, then the open end improves the result for 10 minutes (fewer vias, fewer violations, sometimes the last connections), for the last run of a board and not with pairs band.",
             ),
         ],
     ),
     opt(
         "runs",
         Kind::Number,
-        "what the preset says: 14 with standard",
-        "Portfolio size: router runs with different orders in every generation.",
+        "what the preset says: 4 with standard",
+        "Drafts of the whole board with different orders, three of four of them negotiating.",
     ),
     opt("via_pitch", Kind::Number, "0.5", "Via site grid pitch in mm."),
     opt("via_cost", Kind::Number, "3", "Via cost in mm of track."),
@@ -347,19 +347,19 @@ pub const OPTIONS: &[OptionDoc] = &[
         "negotiate",
         Kind::Number,
         "0",
-        "Rounds of negotiated routing from the start, in a second search next to the plain one (0: only when the plain search leaves a few connections open).",
+        "Every draft negotiates, with this many rounds (0: three of four do, with 20).",
     ),
     opt(
         "generations",
         Kind::Number,
         "what the preset says: 3 with standard",
-        "Generations of the evolutionary order search after the portfolio.",
+        "Generations of an order search after the drafts, at most this many and only while connections are open: whole boards with the failed connections earlier in the order.",
     ),
     opt(
         "geometry_generations",
         Kind::Number,
         "what the preset says: 3 with standard",
-        "Generations that select by clearance violations after the geometry step (0: fastest, many more violations).",
+        "Rounds of the local search: small parts of the copper are laid again, many at a time, and what is better stays (0: fastest, more vias and violations).",
     ),
     opt(
         "seed",
@@ -698,7 +698,7 @@ mod tests {
             geometry_generations: Some(2),
             ..RouteOptions::default()
         };
-        assert_eq!((o.runs(), o.generations(), o.geometry_generations()), (4, 1, 2));
+        assert_eq!((o.runs(), o.generations(), o.geometry_generations()), (4, 0, 2));
         let o = RouteOptions {
             preset: Preset::Final,
             open_end_seconds: Some(0.0),

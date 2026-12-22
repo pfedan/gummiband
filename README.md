@@ -51,8 +51,8 @@ Then pick how you want to use it:
    live in KiCad).
 2. Lock the copper you want to keep (select, right click, *Locking > Lock*).
 3. Click *Route with Gummiband* in the PCB editor's plugin toolbar.
-4. Leave the defaults (keep locked copper, 14 runs, via cost 3.0, 3 geometry
-   generations) and press OK. A window shows the phase, the generation, the routed connections,
+4. Leave the defaults (keep locked copper, 4 runs, via cost 3.0, 3 local
+   rounds) and press OK. A window shows the phase, the generation, the routed connections,
    vias, length and remaining violations. The result keeps improving until you press *Accept
    current result*; the window tells you when the search has settled.
 5. Look at the result. It arrives as one undo step, so Ctrl/Cmd+Z takes it back entirely.

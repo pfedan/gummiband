@@ -357,7 +357,7 @@ each layer stays planar by construction.
 
 ### Negotiated routing
 
-With `--negotiate N` (by default only when needed, see below) the router does not reserve its
+Most runs of the portfolio negotiate (see [Search](#search)): they do not reserve their
 space firmly at first, in the spirit of PathFinder (`Router::negotiate`). In the negotiation phase
 capacity and planarity are soft: the search may overfill an edge or cross a track of another net,
 and pays for it in mm of track. Cross lists and chords stay as they are, a route with a conflict
@@ -385,23 +385,17 @@ data structure.
   form of a larger router margin, which forbids such gaps and loses the connections that need
   them.
 
-A negotiation is a second search next to the plain one (`route_search`), not a replacement: it
-completes the dense boards, but on a loose board a lucky order may leave the geometry more room,
-and the better result counts, completion first. So the option costs the time of both searches.
+Three of four runs of the portfolio negotiate, with 20 rounds (`AUTO_NEGOTIATE`), and the fourth is
+a plain one (since 2026-12-21; `GB_AUTO_NEGOTIATE=0`: all plain). The negotiation completes the dense
+boards, and because it comes back to a connection it can ask a high price for a via: three times
+the one of a plain run (`NEGOTIATED_VIA`), about what a via is worth in the result, where a plain
+run at that price leaves many connections open. The plain run takes a fraction of the time and
+wins where there are more connections than room on the layers (ULX3S), which no price settles.
+`--negotiate N` lets every run negotiate with N rounds. A board with soft copper (finishing nets
+with shove, see below) does not negotiate, its router cannot (`Router::run`).
 
-Without the option the search negotiates on its own where it has to (`route_fixed`, since
-2026-11-01, `GB_AUTO_NEGOTIATE=0` switches it off): when the whole plain search, geometry
-generations included, leaves connections open, at most 15 % of them, a second search runs with 20
-rounds of negotiation, and the better result counts as above. Later placement rounds of a board
-whose best result came from it negotiate right away, without a plain search first. A search that
-completes the board does not negotiate, so such a board keeps its result byte for byte. That is
-why the decision waits for the geometry generations: they often find the last connection on their
-own, and a negotiation taken up after the order generations left LED controller (seed 3)
-complete as well, but with 328 instead of 265 vias. More than 15 % open means more connections
-than room on the layers (ULX3S, whose original routes signals on In2), and no price settles that.
-An open ended run does not negotiate on its own: there the open end works on what is open. Nor
-does a board with soft copper (finishing nets with shove, see below), whose router does not
-negotiate (`Router::run`), so a second search would only repeat the first.
+Before, a negotiation was a second whole search, taken up only when the plain one had left
+connections open.
 
 Vias that a ripped connection leaves behind stay in the mesh as phantom vertices, and the wraps of
 the rubber band must keep to their portals after a negotiation: its routes leave more slack in
@@ -874,30 +868,52 @@ settings, members).
 
 ## Search
 
-A portfolio of router runs (different orders, fan-outs first or last) runs on all cores. Then
-an evolutionary search improves the routing order: each generation mutates the best order
-(failed connections move forward, a few random moves) and evaluates the mutants in parallel.
-The best few candidates go through the geometry step and the one with the fewest violations
-wins.
+The search has two halves: whole drafts of the board, and then a local search that only ever lays a
+few connections again (`route_fixed`).
 
-`--until-stop` adds an open end (`improve.rs`). It starts from the router state of the winner,
-which it gets by repeating that run, and keeps the relaxed geometry next to it, with the segment of
-each track and the site of each via. A mutant clones the router, rips up a few connections around
-one spot (with those that share a via), routes them in a random order at a varied via cost, and
-takes over from the parent what is still there, asleep; only the new copper starts awake, and the
-relaxation wakes what it touches. This costs about 1/20 of a full evaluation, so far more mutants
-fit in. Many moves come to nothing (the connections find their old ways again), so a generation does
-not start a fixed number of mutants and wait for all of them: every core takes the next move as soon
-as it is free, until the generation has its mutants (as many as the portfolio has runs, half of them
-for the side branch, if there is one). The first ones in the order of the moves count, not the first
-ones done, so the result does not depend on the threads; a mutant that is no longer needed stops,
-also in the middle of its relaxation.
-Every 24 generations the whole board is relaxed again, tension first, which also tightens
-what has been asleep. After 24 generations without a noticeable gain a side branch starts from the
-result with a bold change, from a handful of connections around a spot up to a quarter of the board
-with every branch that failed, that may be worse, gets half of the mutants for 32 generations and
-replaces the result if it beats it. A gain means more connections, fewer violations or shorts, or
-0.2 % less via and length cost.
+**Drafts.** A portfolio of router runs (different orders, fan-outs first or last, via prices, most
+of them negotiating) runs on all cores. While connections are open, up to
+`--generations` rounds mutate the order of the best one (failed connections move forward, a few
+random moves) and route whole boards again; a round without a further connection is the last. The best four
+(`GB_FINALISTS`) keep their router: each gets the via pass on it, its geometry is relaxed and
+checked, and the one with the fewest violations wins. Without a local search (`--preset draft`) the
+runners-up are finished as well, and the best finished result counts.
+
+**Local search** (`improve.rs`). It goes on from the router state of the winner and keeps the relaxed
+geometry next to it, with the segment of each track and the site of each via. A move clones the
+router (the lists per edge and triangle are shared until one is written, `cow::CowVec`, so a copy is
+cheap), rips up a few connections around one spot (with those that share a via), routes them in a
+random order at a varied via cost, and takes over from the parent what is still there, asleep;
+only the new copper starts awake, and the relaxation wakes what it touches. This costs about 1/20
+of a full evaluation.
+
+- A generation is 24 moves (`GB_OPEN_POP`), whatever the size of the portfolio, spread over the
+  cores. Many come to nothing within milliseconds (the connections find their old ways again).
+- **All winners count** (`improve::merge_wins`). Every move that beats the parent does so in its own
+  corner of the board. The best one stays; the moves of the others that changed other connections
+  are made once more on its topology, which takes a few milliseconds each, and all of the new
+  copper is relaxed at once, in the time of one move. If that is no better, the better half of the
+  moves has a try, and so on. So many regions of the board improve at the same time.
+- **Moves go where they pay** (`improve::Focus`). A spot, an open connection or a routed one that
+  many moves failed at is drawn less often, and comes back slowly or when something changes
+  there. Without this more than half of the time could go into one hopeless spot.
+- `--geometry-generations` sets the rounds: each is a fixed number of moves per connection of the
+  board (`GB_LOCAL_WORK`), so the result does not depend on the machine or its number of cores.
+- `--until-stop` and `--open-end-seconds` add an open end: the same search simply goes on.
+
+A board with areas (`--areas fill`) does without the local search: the fill is no part of the
+topology, and a moved track can cut a pad off from it unseen. Such a board gets a
+generation of the order search for every round instead, the polish and the finished runners-up.
+
+The local search replaces the geometry generations (2026-12-21), which routed the whole board again
+for every candidate and kept one of them: most of the time of a run for hardly any change.
+
+Every 24 generations and at the end of the rounds the whole board is relaxed again, tension first,
+which also tightens what has been asleep. After 24 generations without a noticeable gain a side
+branch starts from the result with a bold change, from a handful of connections around a spot up to
+a quarter of the board with every branch that failed, that may be worse, gets a third of the moves
+for 32 generations and replaces the result if it beats it. A gain means more connections, fewer
+violations or shorts, or 0.2 % less via and length cost.
 
 While connections are open, half of the moves aim at one of them instead of at a spot:
 
@@ -940,36 +956,36 @@ through the plane at that via, and outside it KiCad sees the connection open and
 (`GB_PLANE_HOLD=0` lets it go, as before 2026-11-01).
 
 Three ideas of the night series of 2026-11-01 run by default, combination A (`improve::Ideas`,
-`docs/MILESTONES.md`): the via price of a move reaches up to what a via is worth in the cost of the
+`docs/MILESTONES.md`), in the local search as in its open end: the via price of a move reaches up to what a via is worth in the cost of the
 result and is drawn by what has won on this board so far (`GB_BANDIT`, Thompson sampling); a quarter
 of the moves aims at an expensive routed connection (`GB_AIM_COST`, the share); and a mutant that
 cannot beat its parent is dropped before its relaxation (`GB_PRUNE`). Against the open end without
 them the cost after 20 minutes fell by 12 % on the LED controller and 15 % on Arty (median of 4 and 3
 seeds), with fewer vias and a little more length. `GB_BANDIT=0`, `GB_AIM_COST=0` and `GB_PRUNE=0`
-switch them off; runs without an open end are untouched by them. The bold moves that start a side
+switch them off. The bold moves that start a side
 branch are not pruned: they may start worse than their parent on purpose. Pruned as well, nearly every
 start on a board without clearance spots came to nothing, and the level climbed by one per
 generation up to "converged" (they are left out since 2026-11-02).
 
-The open end does not count violations but spots: all violations of one pair of nets within 2 mm
+The local search does not count violations but spots: all violations of one pair of nets within 2 mm
 are one spot (`check::spots`), because the check reports every short piece of track, so that one
 curve around a pad can make twenty out of one problem. A spot weighs 300 and up to 1000 more for
 what is missing, full at 0.03 mm, so a spot that gets better counts before it is gone. A short weighs
 5000 on top. Before every tightening a pass works on the spots: the tracks there stay at their
 neck width for 1 mm around the spot, where the rules allow it, and only those nets move.
 
-In the open end a connection may end on a track of its net, also a plane fan-out (`End::Tap`):
+In the local search a connection may end on a track of its net, also a plane fan-out (`End::Tap`):
 right after crossing an edge next to such a track the search is done, if that track is not on its
 own side of the gap. Before, it could only end on a pad or a via, so a connection to the same place
 ran the whole way next to the first one. The end stays on that segment: in the relaxation it slides
 along it to where its way is shortest, and whatever rips up a segment rips up what ends on it. Two
-fan-outs that end on each other reach no plane, `Router::net_pieces` counts that. Runs without
-`--until-stop` have no taps. A via weighs 20 mm of track in the open end, half of its weight in the
+fan-outs that end on each other reach no plane, `Router::net_pieces` counts that. The drafts
+have no taps. A via weighs 20 mm of track in the local search, half of its weight in the
 search before, or the taps pay for fewer vias with long ways; `--open-via-cost` sets that price.
 
-The search has converged when even bold changes do not help: `TOP_LEVEL` side branches in a row
+The open end has converged when even bold changes do not help: `TOP_LEVEL` side branches in a row
 have failed, each bolder than the last. One more connection or fewer spots start that over, a gain
-in vias or length only holds it, because those can go on falling for hours. There is no count of
+in vias or length only holds it, because those can go on falling for hours. It has no count of
 generations. Meanwhile a front keeps the results at the level of the best one that no other beats
 in both vias and length; they are finished like the best one and written next to the output, for
 the user to choose, because the cost weighs vias against length once and for all.
@@ -1090,8 +1106,7 @@ A user can look over the shoulder of the router: `gummiband route --watch`, the 
     of `gummiband-app`, phase `finished`).
 - The runs of a generation go side by side, and a viewer can follow one. So one of them is the
   lead: run 0 of the portfolio and of each generation gets the watch in its `RouterConfig`,
-  the first finalist and candidate 0 of a geometry generation in their `RelaxConfig`. The
-  others never see it. A copy of a router that only tries something (`Router::trial`) has no
+  the first finalist in its `RelaxConfig`. The others never see it. A copy of a router that only tries something (`Router::trial`) has no
   watch; a copy made to go back to keeps it, and the views go on after the state is put back,
   since every view reads the state as it is.
 - Watching reads and never writes, and a view that fails on a state half way is dropped
@@ -1130,7 +1145,8 @@ A user can look over the shoulder of the router: `gummiband route --watch`, the 
 - Portfolio: N independent router runs (different orders and seeds), one per core.
 - Within a run: A* candidates for independent connections in the same congestion round, the
   realization per layer and the checks per net run in parallel.
-- Open end: one loop per core takes the next move of a generation (`improve::first_through`).
+- Local search: the moves of a generation run side by side, each on its own copy of the router, and
+  the winners are merged (`improve::merge_wins`).
 - Data shared between threads is immutable (substrate); per run state is owned by the run.
 
 ## KiCad integration

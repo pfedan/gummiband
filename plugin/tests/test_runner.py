@@ -89,7 +89,7 @@ class CommandTest(unittest.TestCase):
         cmd = runner.build_command("gb", Path("b"), Path("o"), opts)
         self.assertEqual(cmd[cmd.index("--scope") + 1], "finish")
         self.assertEqual(cmd[cmd.index("--nets") + 1], "A,B")
-        self.assertEqual(cmd[cmd.index("--geometry-generations") + 1], "0")
+        self.assertEqual(cmd[cmd.index("--geometry-generations") + 1], "1")
         # shove and give are the router's defaults there, and there is no window to accept in
         for flag in ("--shove", "--give", "--keep-all", "--until-stop"):
             self.assertNotIn(flag, cmd)
@@ -146,7 +146,7 @@ class CommandTest(unittest.TestCase):
         o = runner.RouteOptions()
         self.assertEqual(o.scope, "keep_locked")
         self.assertEqual(o.pairs, "off")
-        self.assertEqual(o.runs, 14)
+        self.assertEqual(o.runs, 4)
         self.assertEqual(o.via_cost, 3.0)
         self.assertEqual(o.geometry_generations, 3)
         self.assertIsNone(o.frames_dir)
@@ -351,14 +351,14 @@ class AdvancedCommandTest(unittest.TestCase):
                                    runner.RouteOptions(geometry_generations=0, scope="fresh",
                                                        until_stop=False))
         self.assertEqual(cmd, ["gb", "route", "b", "-o", "o", "--progress", "--scope", "fresh",
-                               "--runs", "14", "--via-cost", "3.0", "--geometry-generations", "0"])
+                               "--runs", "4", "--via-cost", "3.0", "--geometry-generations", "0"])
 
     def test_changed_values_reach_the_router(self):
-        opts = runner.RouteOptions(generations=5, via_pitch=0.25, negotiate=20, threads=4,
+        opts = runner.RouteOptions(generations=7, via_pitch=0.25, negotiate=20, threads=4,
                                    plane_layers=["In1.Cu", "In2.Cu"], net_widths="/p/w.json",
                                    net_priorities="/p/p.json")
         cmd = runner.build_command("gb", Path("b"), Path("o"), opts)
-        for flag, value in (("--generations", "5"), ("--via-pitch", "0.25"), ("--negotiate", "20"),
+        for flag, value in (("--generations", "7"), ("--via-pitch", "0.25"), ("--negotiate", "20"),
                             ("--threads", "4"), ("--plane-layers", "In1.Cu,In2.Cu"),
                             ("--net-widths", "/p/w.json"), ("--net-priorities", "/p/p.json")):
             self.assertEqual(cmd[cmd.index(flag) + 1], value)
@@ -646,10 +646,10 @@ class RouterTableTest(unittest.TestCase):
     def test_presets_are_the_router_s(self):
         self.assertEqual(list(table.PRESETS), list(table.words("preset")))
         self.assertEqual(runner.preset_values("draft"),
-                         {"runs": 4, "generations": 1, "geometry_generations": 0,
+                         {"runs": 4, "generations": 0, "geometry_generations": 0,
                           "until_stop": False})
         self.assertEqual(runner.preset_values("final"),
-                         {"runs": 14, "generations": 3, "geometry_generations": 3,
+                         {"runs": 4, "generations": 3, "geometry_generations": 3,
                           "until_stop": True})
         # the sentence of a preset starts with what it sets
         for name, sets in table.PRESETS.items():
@@ -666,7 +666,13 @@ class RouterTableTest(unittest.TestCase):
         # the Finish action runs the router's quick
         quick = runner.with_preset(d, "quick")
         self.assertEqual((quick.runs, quick.generations, quick.geometry_generations,
-                          quick.until_stop), (14, 3, 0, False))
+                          quick.until_stop), (4, 3, 1, False))
+
+    def test_remembered_numbers_of_an_old_preset_are_those_of_today(self):
+        old = {"runs": 14, "generations": 3, "geometry_generations": 3, "via_cost": 2.0}
+        self.assertEqual(runner.renamed(old), {**old, "runs": 4})
+        own = {"runs": 20, "generations": 3, "geometry_generations": 3}
+        self.assertEqual(runner.renamed(own), own)
 
     def test_a_preset_sets_its_fields_and_follows_them(self):
         self.assertEqual(fields.follows("preset", "draft"), runner.preset_values("draft"))

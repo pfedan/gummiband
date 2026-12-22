@@ -43,15 +43,15 @@ class RouteOptions:
     # with the scopes "finish" and "reroute": the nets to lay (finish without nets lays
     # everything that is open)
     nets: Optional[List[str]] = None
-    runs: int = 14  # fixed, so that results do not depend on the machine
+    runs: int = 4  # fixed, so that results do not depend on the machine
     via_cost: float = 3.0
-    # generations that select by the clearance check after the geometry step (0 = fastest)
+    # rounds of the local search after the drafts (0 = fastest)
     geometry_generations: int = 3
     # folder for one image per generation and an animated evolution.gif (None = no images)
     frames_dir: Optional[str] = None
     # whether the dialog asks for the animation; frames_dir is what the router gets
     animate: bool = False
-    # let the geometry generations shift parts (the router's default); the plugin takes the
+    # let the route shift parts (the router's default); the plugin takes the
     # moves over
     move_parts: bool = True
     # with move_parts: the tracks also push and pull the parts where nothing is wrong
@@ -185,10 +185,16 @@ def _default(cls, name: str):
     return next(f.default for f in fields(cls) if f.name == name and f.default is not MISSING)
 
 
+# What the presets set before the local search (2026-12-21), as runs, generations and geometry
+# generations.
+OLD_PRESETS = {(14, 3, 3): "standard", (14, 3, 0): "quick", (4, 1, 0): "draft"}
+
+
 def renamed(stored: dict) -> dict:
     """Route settings of an earlier version in the names of today, as the router maps its old
     switches: "keep_locked" was a switch and is a scope, "pairs" was the switch for the wide
-    track and the pull was on whenever its weight was above 0."""
+    track and the pull was on whenever its weight was above 0. The numbers a preset had then are
+    those it has now: they were remembered, not chosen."""
     out = dict(stored)
     if "scope" not in out and isinstance(out.get("keep_locked"), bool):
         out["scope"] = "keep_locked" if out["keep_locked"] else "fresh"
@@ -196,6 +202,10 @@ def renamed(stored: dict) -> dict:
         pull = out.get("pair_pull")
         pulls = type(pull) in (int, float) and pull > 0
         out["pairs"] = "band" if out["pairs"] else "pull" if pulls else "off"
+    effort = ("runs", "generations", "geometry_generations")
+    preset = OLD_PRESETS.get(tuple(out.get(name) for name in effort))
+    if preset:
+        out.update({name: int(table.PRESETS[preset][name]) for name in effort})
     return out
 
 

@@ -65,16 +65,16 @@ list() {
         boards=$(cd "$BENCH/boards" && ls *.kicad_pcb | sed 's/\.kicad_pcb$//' | sort)
     fi
     for b in $boards; do
-        run "$b" --runs 4 --generations 1 --geometry-generations 0 --no-move-parts
+        run "$b" --preset draft --no-move-parts
     done
     # option paths that the plain run does not touch (small boards only)
     if [ $# -eq 0 ]; then
-        run "medium+default" --runs 4
-        run "medium+45" --runs 4 --generations 1 --geometry-generations 1 --angles 45
-        run "diff_pairs+pairs" --runs 4 --generations 1 --geometry-generations 1 --pairs band --no-move-parts
-        run "diff_pairs+pull" --runs 4 --generations 1 --geometry-generations 0 --pairs pull --no-move-parts
-        run "bus+groups" --runs 4 --generations 1 --geometry-generations 0 --patterns groups --no-move-parts
-        run "crossing+negotiate" --runs 4 --generations 1 --geometry-generations 0 --negotiate 20 --no-move-parts
+        run "medium+default"
+        run "medium+45" --preset quick --angles 45
+        run "diff_pairs+pairs" --preset quick --pairs band --no-move-parts
+        run "diff_pairs+pull" --preset draft --pairs pull --no-move-parts
+        run "bus+groups" --preset draft --patterns groups --no-move-parts
+        run "crossing+negotiate" --preset draft --negotiate 20 --no-move-parts
     fi
 }
 

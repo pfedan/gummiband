@@ -298,15 +298,17 @@ routed first or last depending on the attempt. Every third attempt gives the lay
 directions (horizontal and vertical in turn, `--layer-dirs`), which keeps bus like boards tidy;
 the other attempts route without that preference, and the best result wins. When a connection finds no room, nearby
 connections are ripped up and rerouted; when that fails, the connection is marked unrouted and
-the next search round moves it forward in the order. Many attempts with different orders run in
-parallel (the portfolio), then an evolutionary search mutates the best order for a few
-generations. The best candidate wins: fewest unrouted connections, then fewest violations (after
+the local search aims at it later. A few attempts with different orders run in
+parallel (the portfolio). Most of them negotiate: at first connections may cross and overfill a
+channel for a price, and the price rises until they have settled who goes where. The best draft
+is pulled taut, and then a local search lays small parts of it again, many places at a time, and
+keeps what is better. The best candidate wins: fewest unrouted connections, then fewest violations (after
 the geometry step), then fewest vias and shortest length.
 
-![The phases of a run: portfolio, generations, geometry, geometry generations, keep improving, finishing](img/search-pipeline.svg)
+![The phases of a run: drafts, geometry, local search, keep improving, finishing](img/search-pipeline.svg)
 
 Results are deterministic for the same input, options and seed, with any thread count: the
-portfolio size is a constant (14 runs), and threads only change the run time. The router is built
+portfolio size is a constant (4 runs), and threads only change the run time. The router is built
 to give the same file on every machine too: it brings its own maths functions and does not use
 the ones of the operating system, whose last bits differ. That is verified on x86_64 Linux
 (with two different C libraries); other platforms are expected to agree.
@@ -315,8 +317,8 @@ the ones of the operating system, whose last bits differ. That is verified on x8
 
 After the geometry step the router checks every track and via against every obstacle and every
 other net with the class and rule clearances, the edge clearance and the hole clearances, and
-reports the violations by kind and position; `mask` is copper in a solder mask opening. With
-`--geometry-generations` this check also drives the search. KiCad's DRC uses the same rules with its own geometry; its numbers are close
+reports the violations by kind and position; `mask` is copper in a solder mask opening. This check also
+drives the local search. KiCad's DRC uses the same rules with its own geometry; its numbers are close
 but not identical, and it is the final judge.
 
 ## Parallelism
@@ -379,7 +381,7 @@ Things the router does not do yet. The [milestones](../MILESTONES.md) say what c
 - **More rule conditions.** Only the clearance and minimum width rules above; no rules by
   position, footprint or layer.
 - **Clean DRC on dense boards.** Expect a few clearance items and the occasional crossing in
-  BGA fan-outs; the geometry generations reduce them, hand finishing removes the rest.
+  BGA fan-outs; the local search reduces them, hand finishing removes the rest.
 - **Plugin features.** Per net priorities, widths and skips are command line and MCP features;
   the plugin dialog covers the search, the hints, the pair options, moving and placing parts and
   the animation.

@@ -33,7 +33,7 @@ only unconnected items.
 | `parts_xhard` | 4 (planes) | extra hard: `parts_multi_feed` on a board 25 % smaller in each direction (positions scaled, edge connectors at their edge, overlaps spread apart) |
 
 `run_suite.sh [board ...]` builds the CLI, routes every board into `boards/out/`
-one board after another (`--runs 4 --generations 1 --geometry-generations 0` with `RAYON_NUM_THREADS=4`, override with
+one board after another (`--runs 4 --generations 0 --geometry-generations 0`, the preset `draft`, with `RAYON_NUM_THREADS=4`, override with
 `RUNS`, `GENERATIONS`, `GEOMETRY_GENERATIONS`, `RAYON_NUM_THREADS`, `ROUTE_ARGS`, `TIMEOUT`), runs
 `kicad-cli pcb drc --refill-zones` on each result (next to a copy of the board's `.kicad_pro`) and
 prints a table: connections routed, vias, length, router wall time, Gummiband's own clearance
@@ -76,7 +76,7 @@ QUICK=1 bench/hashes.sh --compare OLD NEW
 bench/hashes.sh easy bus            # print the hashes of some boards, compare nothing
 ```
 
-Every board is routed with `--runs 4 --generations 1 --geometry-generations 0 --no-move-parts`.
+Every board is routed with `--preset draft --no-move-parts`.
 A few extra runs on small boards cover option paths the plain run does not touch (the defaults,
 `--angles 45`, `--pairs band`, `--pairs pull`, `--patterns groups`, `--negotiate`); their names carry a
 `+`, as in `medium+45`. `--check` prints a diff and exits with 1 when a hash differs, and a run
