@@ -162,9 +162,8 @@ Effort knobs, from cheap to expensive:
 | fewer violations in the drawn tracks | `--until-stop`, or more than the default 3 `--geometry-generations` |
 | fewer vias | `--via-cost 5` |
 | shorter tracks, more vias | `--via-cost 1.5` |
-| tidier two layer boards, one direction per layer | `--layer-dirs 1` (0 switches the preference off) |
 | finer via placement in tight spots | `--via-pitch 0.25` |
-| the last connections on a dense board | nothing: the search negotiates on its own when a few stay open; `--negotiate 20` does it from the start |
+| the last connections on a dense board | nothing: three of four drafts negotiate for the room on their own |
 
 The search is deterministic: the same board, options and `GB_EVO_SEED` give the same result with
 any `--threads`; the thread count only changes the run time. It is designed to give the same

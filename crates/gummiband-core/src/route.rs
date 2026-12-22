@@ -30,12 +30,6 @@ pub struct RouterConfig {
     pub pair_pull: f64,
     /// Factor on the via cost in the pass that routes connections with vias again (0 = off).
     pub via_pass: f64,
-    /// Weight of the preferred directions: routing layers alternate between horizontal and
-    /// vertical, a step costs this much extra per mm across its layer's direction (0 = off).
-    pub layer_dirs: f64,
-    /// Extra cost per mm of track on the back layer of a board with more than one routing layer
-    /// (0 = off): the tracks keep to the other layers and leave the back to a pour.
-    pub back_cost: f64,
     /// Route plane fan-outs before signal nets.
     pub fanout_first: bool,
     /// Expansion limit per connection search.
@@ -46,7 +40,8 @@ pub struct RouterConfig {
     pub ripup_passes: usize,
     /// The rip-up takes out what the open connection runs into on its way through everything
     /// and keeps the result only where no connection is lost ([`Router::rip_cut`]); without
-    /// it, what lies near the straight line of the connection goes, whatever comes of it.
+    /// it, what lies near the straight line of the connection goes, whatever comes of it. One of
+    /// the drafts rips up this way, and the order generations do.
     pub ripup_cut: bool,
     /// Count the tracks across the second diagonal of two triangles ([`Router::flip_cut`]).
     pub cuts: bool,
@@ -62,11 +57,8 @@ pub struct RouterConfig {
     /// A via of a layer change on a current path keeps the room of all the vias that change
     /// takes ([`Board::cluster_radius`]); off with `GB_NO_VIA_ROOM`.
     pub via_room: bool,
-    /// Extra cost (mm) for passing right next to a pad of another net that still waits for its
-    /// route: keeps the escape of dense pin rows free.
-    pub escape_cost: f64,
-    /// The same price for a pad of a net left to the fill of its area (`areas fill`), through
-    /// the whole first pass: such a pad waits until the fill is known.
+    /// Extra cost (mm) for passing right next to a pad of a net left to the fill of its area
+    /// (`areas fill`), through the whole first pass: such a pad waits until the fill is known.
     pub area_escape: f64,
     /// A connection may end on a track of its net, next to where that crosses an edge. Whatever
     /// rips up a segment has to rip up what ends on it, see `improve.rs`.
@@ -121,22 +113,19 @@ impl Default for RouterConfig {
     fn default() -> Self {
         RouterConfig {
             via_cost: 3.0,
-            layer_dirs: 0.0,
-            back_cost: knobs::BACK_COST.num(),
             pair_pull: 0.0,
             via_pass: 4.0,
             fanout_first: true,
-            max_expansions: knobs::MAXEXP.num::<f64>() as usize,
+            max_expansions: 400_000,
             seed: 0,
-            ripup_passes: knobs::RIPUP.num::<f64>() as usize,
-            ripup_cut: knobs::RIPUP_CUT.on(),
+            ripup_passes: 3,
+            ripup_cut: false,
             cuts: knobs::CUTS.on(),
             negotiate: 0,
             sites_per_tri: 3,
-            margin: knobs::SEARCH_MARGIN.num(),
+            margin: 0.01,
             via_in_pad: false,
             via_room: !knobs::NO_VIA_ROOM.on(),
-            escape_cost: knobs::ESCAPE.num(),
             area_escape: knobs::AREA_ESCAPE.num(),
             taps: false,
             hotspots: Default::default(),
@@ -316,13 +305,6 @@ struct Prices {
     /// An edge with no room for the track even without any other track stays closed: nothing
     /// that could move is in the way there.
     solid: bool,
-    /// While the prices are soft a new via costs at least this many crossings at the price of
-    /// the round (0: the plain via price). A via that is cheaper than a conflict lets a
-    /// connection change layer before the rounds have sorted out its own layer.
-    via: f64,
-    /// The most that `via` raises the price of a via, as a multiple of the plain via price:
-    /// beyond it a via is again the cheaper way out of a conflict that the rounds do not solve.
-    via_cap: f64,
 }
 
 /// Mutable routing state. Owns its copy of the meshes, because vias split triangles.
@@ -391,8 +373,6 @@ pub struct Router<'a> {
     /// Discs a segment's band keeps besides those of its own triangles: taken over from the
     /// band of a neighbour where the check found the two too close ([`Router::disc_band`]).
     pub(crate) extra_discs: HashMap<u32, Vec<crate::realize::Disc>>,
-    /// Per pin: number of unrouted connections that start or end there.
-    pending: Vec<u32>,
     /// Prices while a negotiation runs and in the passes after it.
     prices: Option<Prices>,
     /// Connections that went with a track they ended on, see [`Router::rip_up`].
@@ -855,7 +835,6 @@ impl<'a> Router<'a> {
                 .obstacles
                 .iter()
                 .any(|o| matches!(o.kind, ObstacleKind::Track | ObstacleKind::Via | ObstacleKind::Pour)),
-            pending: vec![0; board.pins.len()],
             prices: None,
             torn: Vec::new(),
             soft_on: false,
@@ -1083,39 +1062,12 @@ impl<'a> Router<'a> {
             if self.obs_net(d.obs) == Some(it.net) {
                 continue;
             }
-            let round = self.round_excess(li, e, end, d.obs);
-            need = need.max((self.eff_clearance(d.obs, it.c, it.net) + it.w / 2.0 - round) * d.factor as f64);
+            need = need.max((self.eff_clearance(d.obs, it.c, it.net) + it.w / 2.0) * d.factor as f64);
         }
         if let Some(via) = self.via_at(li, m.edges[e as usize][end]) {
             need = need.max(Self::via_need(self.board, &via, it));
         }
         need
-    }
-
-    /// How far the vertex at this end of e lies outside the round copper it stands for, measured
-    /// along the edge. A circle is triangulated as a polygon around it, whose corners stick out by
-    /// up to the board's largest error (5 um); a channel that is measured from such a corner is
-    /// that much wider than the mesh edge says. Never more than the true room: for a wall square
-    /// to the edge it is exact, for anything else the copper is at least this far away.
-    fn round_excess(&self, li: usize, e: u32, end: usize, obs: u32) -> f64 {
-        if obs == OUTSIDE || !knobs::ROUND_EXACT.on() {
-            return 0.0;
-        }
-        let m = self.m(li);
-        let [u, v] = m.edges[e as usize];
-        let (at, other) = if end == 0 { (u, v) } else { (v, u) };
-        let (p, q) = (m.verts[at as usize], m.verts[other as usize]);
-        let len = p.dist(q);
-        if len <= 0.0 {
-            return 0.0;
-        }
-        let dir = (q - p) * (1.0 / len);
-        let reach = match &self.board.obstacles[obs as usize].shape {
-            crate::geom::Shape::Circle { c, r } => c.dot(dir) + r,
-            crate::geom::Shape::Capsule { a, b, r } => a.dot(dir).max(b.dot(dir)) + r,
-            crate::geom::Shape::Polygon(_) => return 0.0,
-        };
-        (p.dot(dir) - reach).clamp(0.0, self.board.rules.max_error)
     }
 
     /// [`Router::end_need`] counted squarely from the vertex: without the factor that an edge
@@ -1269,27 +1221,12 @@ impl<'a> Router<'a> {
             .as_deref()
     }
 
-    /// Extra cost of the step a-b on routing layer li for leaving the layer's preferred
-    /// direction (even layers horizontal, odd ones vertical).
-    fn across(&self, li: usize, a: Point, b: Point) -> f64 {
-        let back = if self.cfg.back_cost > 0.0 && li + 1 == self.nl() && li > 0 {
-            self.cfg.back_cost * a.dist(b)
-        } else {
-            0.0
-        };
-        if self.cfg.layer_dirs <= 0.0 {
-            return back;
-        }
-        let d = b - a;
-        back + self.cfg.layer_dirs * if li % 2 == 0 { d.y.abs() } else { d.x.abs() }
-    }
-
     /// Escape penalty for crossing edge e: an end vertex on a pad of another net that still
     /// has unrouted connections.
     fn escape_penalty(&self, li: usize, e: u32, net: NetId) -> f64 {
         // the pads of area nets wait through the first pass, at a price of their own
         let waiting = !self.area_wait.is_empty();
-        if self.cfg.escape_cost <= 0.0 && !waiting {
+        if !waiting {
             return 0.0;
         }
         let m = self.m(li);
@@ -1303,9 +1240,6 @@ impl<'a> Router<'a> {
                 if let Some(p) = o.pin
                     && o.net != Some(net)
                 {
-                    if self.pending[p] > 0 {
-                        price = price.max(self.cfg.escape_cost);
-                    }
                     if waiting && self.area_wait[p] {
                         price = price.max(self.cfg.area_escape);
                     }
@@ -2707,38 +2641,8 @@ impl<'a> Router<'a> {
         let via_in_pad = self.cfg.via_in_pad;
         let cls = self.board.class_of(net);
         // a layer change on a current path takes as many vias as carry the current
-        let mut via_cost = self.cfg.via_cost * self.via_factor(ci);
+        let via_cost = self.cfg.via_cost * self.via_factor(ci);
         let cluster = self.via_cluster(ci);
-        if let Some(p) = self.prices.as_ref().filter(|p| p.soft && p.via > 0.0) {
-            via_cost = via_cost.max((p.via * p.crossing * self.via_factor(ci)).min(p.via_cap * via_cost));
-        }
-        // a pair changes layers with two vias, and side by side: a via of a pair net costs
-        // more (GB_PAIR_VIA), and more again away from where its partner changes layers
-        let pair_via: f64 = if self.partner.contains_key(&net) {
-            knobs::PAIR_VIA.num()
-        } else {
-            0.0
-        };
-        let changes: Vec<Point> = guide
-            .filter(|_| pair_via > 0.0)
-            .map(|(g, _)| {
-                g.iter()
-                    .flat_map(|g| g.pts.windows(2).filter(|w| w[0].1 != w[1].1).map(|w| w[0].0))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let base_via = via_cost;
-        let pair_via_at = |q: Point| -> f64 {
-            if pair_via <= 0.0 {
-                return 0.0;
-            }
-            let away = if guide.is_some() {
-                changes.iter().map(|c| c.dist(q) / 2.0).fold(1.0, f64::min)
-            } else {
-                0.0
-            };
-            pair_via * base_via * (1.0 + away)
-        };
         let item = Item {
             net,
             w: cls.track_width,
@@ -3109,13 +3013,7 @@ impl<'a> Router<'a> {
                     node.g + escape + price
                 } else {
                     let step = node.pos.dist(q);
-                    node.g
-                        + step
-                        + self.across(lu, node.pos, q)
-                        + ref_price(lu, node.pos, q)
-                        + escape
-                        + self.pull(guide, lu, q, step)
-                        + price
+                    node.g + step + ref_price(lu, node.pos, q) + escape + self.pull(guide, lu, q, step) + price
                 };
                 let kind = NK::Tri {
                     t: t2,
@@ -3430,11 +3328,7 @@ impl<'a> Router<'a> {
                         let Some(existing) = ok else {
                             continue;
                         };
-                        let mut vc = if existing {
-                            0.1
-                        } else {
-                            via_cost + pair_via_at(self.site_point(site))
-                        };
+                        let mut vc = if existing { 0.1 } else { via_cost };
                         if let Some(s) = soft {
                             if let Some((ep, es)) = entry_pos {
                                 vc += s.crossing * self.chords_crossed(t, lu, net, ep, es, CPos::Vertex(i)) as f64;
@@ -3535,7 +3429,7 @@ impl<'a> Router<'a> {
                         if own_vias.iter().any(|v| v.dist(q) < hole_gap) {
                             continue;
                         }
-                        let mut vc = via_cost + pair_via_at(q);
+                        let mut vc = via_cost;
                         if let Some(s) = soft {
                             if let Some((ep, es)) = entry_pos {
                                 vc += s.crossing * self.half_chords_crossed(t, lu, net, q, ep, es) as f64;
@@ -4083,8 +3977,7 @@ impl<'a> Router<'a> {
         let mut decap_pair: HashSet<(usize, usize)> = HashSet::new();
         if let Some(pat) = &self.cfg.patterns {
             if self.cfg.share_fanouts {
-                let only = knobs::SHARE_KIND.text();
-                for s in pat.shares.iter().filter(|s| only.is_none_or(|k| k == s.kind)) {
+                for s in &pat.shares {
                     for &o in &s.others {
                         leader.insert(o, (s.leader, s.kind == "decap" && self.cfg.decaps_first));
                     }
@@ -4250,42 +4143,6 @@ impl<'a> Router<'a> {
                 }
             }
         }
-        // ball fields (GB_BALLS): the connections of the balls go before the rest, by the ring
-        // of the ball, the innermost first (1) or the outermost first (2)
-        let balls: f64 = knobs::BALLS.num();
-        if balls > 0.0 {
-            let mut ring: HashMap<usize, f64> = HashMap::new();
-            for g in crate::patterns::grids(b) {
-                let (u, v) = (g.dir, g.dir.perp());
-                let span = |n: Point| {
-                    let at = g.pins.iter().map(|&p| b.pins[p].pos.dot(n));
-                    at.fold((f64::MAX, f64::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)))
-                };
-                let (su, sv) = (span(u), span(v));
-                for &p in &g.pins {
-                    let (x, y) = (b.pins[p].pos.dot(u), b.pins[p].pos.dot(v));
-                    let d = (x - su.0).min(su.1 - x).min(y - sv.0).min(sv.1 - y);
-                    ring.insert(p, (d / g.pitch).round());
-                }
-            }
-            for (i, (_, d, c)) in conns.iter().enumerate() {
-                if !signal(c) || keys[i].tier == 0 {
-                    continue;
-                }
-                let Goal::Pins(tree) = &c.goal else { continue };
-                let deep = std::iter::once(&c.from)
-                    .chain(tree.iter())
-                    .filter_map(|p| ring.get(p))
-                    .copied()
-                    .max_by(f64::total_cmp);
-                if let Some(r) = deep {
-                    keys[i].tier = 1;
-                    let r = if balls < 1.5 { -r } else { r };
-                    // within a ring the plain order
-                    keys[i].block = r * 1e6 + jitter(seed, c.from as u64) * d;
-                }
-            }
-        }
         if self.cfg.groups == GroupOrder::Off {
             return keys;
         }
@@ -4407,36 +4264,18 @@ impl<'a> Router<'a> {
     }
 
     /// Route all planned connections. Returns the number routed.
-    fn conn_pins(&self, ci: usize) -> Vec<usize> {
-        let c = &self.conns[ci];
-        let mut p = vec![c.from];
-        if let Goal::Pins(t) = &c.goal {
-            p.extend(t.iter().copied());
-        }
-        p
-    }
-
     pub fn run(&mut self) -> usize {
         // A pad of a net left to the fill of its area waits until the fill is known, which is
         // after this pass: a track right next to it pays the escape price all the way through,
         // so that the fill, or the pad's own piece of copper, finds the pad open.
         self.area_pads_wait();
         let mut failed = Vec::new();
-        for ci in 0..self.conns.len() {
-            for p in self.conn_pins(ci) {
-                self.pending[p] += 1;
-            }
-        }
         if self.cfg.negotiate > 0 && !self.soft_on {
             self.negotiate();
-            self.pending.fill(0);
             failed = self.unrouted();
         } else {
             for ci in 0..self.conns.len() {
                 let ok = self.route_one(ci);
-                for p in self.conn_pins(ci) {
-                    self.pending[p] -= 1;
-                }
                 if !ok {
                     failed.push(ci);
                 }
@@ -4841,18 +4680,17 @@ impl<'a> Router<'a> {
     /// history as a guide.
     pub fn negotiate(&mut self) {
         let log = knobs::log(knobs::Log::Neg);
-        let growth: f64 = knobs::NEG_GROWTH.num();
-        let history: f64 = knobs::NEG_HISTORY.num();
+        // how fast the prices of overflow and crossing grow per round, and how much a conflict
+        // that stays adds to the lasting price of its edge
+        let (growth, history) = (1.5, 1.0);
         self.prices = Some(Prices {
             soft: true,
-            overflow: knobs::NEG_OVERFLOW.num(),
-            crossing: knobs::NEG_CROSSING.num(),
+            overflow: 2.0,
+            crossing: 1.5,
             history: self.cross.iter().map(|l| vec![0.0; l.len()]).collect(),
-            tight: knobs::NEG_TIGHT.num(),
-            reserve: knobs::NEG_RESERVE.num(),
+            tight: 3.0,
+            reserve: 0.05,
             solid: false,
-            via: knobs::NEG_VIA.num(),
-            via_cap: knobs::NEG_VIA_CAP.num(),
         });
         for ci in 0..self.conns.len() {
             self.route_one(ci);
@@ -5104,11 +4942,7 @@ impl<'a> Router<'a> {
                             // a pin that was to share the fan-out of a neighbour took vias or a
                             // long way to it: it fans out on its own instead
                             self.rip_up(ci);
-                            if let Goal::Pins(t) = std::mem::replace(&mut self.conns[ci].goal, Goal::Plane) {
-                                for p in t {
-                                    self.pending[p] = self.pending[p].saturating_sub(1);
-                                }
-                            }
+                            self.conns[ci].goal = Goal::Plane;
                             continue;
                         }
                         return true;
@@ -5195,8 +5029,6 @@ impl<'a> Router<'a> {
             tight: 0.0,
             reserve: 0.0,
             solid: true,
-            via: 0.0,
-            via_cap: 1.0,
         });
         r.route_one(ci)
             .then(|| (r.in_the_way(ci), r.conn_points(ci), r.conn_vias[ci].len()))
@@ -6940,8 +6772,6 @@ pub(crate) mod tests {
             tight: 0.0,
             reserve: 0.05,
             solid: false,
-            via: 0.0,
-            via_cap: 1.0,
         });
         assert!(r.route_one(0) && r.route_one(1));
         assert_eq!(r.conflicts(0.0).2, 1);

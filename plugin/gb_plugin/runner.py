@@ -66,9 +66,6 @@ class RouteOptions:
     # the defaults of the advanced options are those of the command line
     generations: int = 3
     via_pitch: float = 0.5
-    layer_dirs: float = 0.5
-    via_pass: float = 4.0
-    negotiate: int = 0
     threads: int = 0  # 0 = all cores
     plane_layers: Optional[List[str]] = None
     # nets with a zone on a routed layer are left to its fill (--areas fill)
@@ -145,7 +142,7 @@ class PlaceOptions:
 # Options the dialogs remember in settings.json. What only makes sense on one board (references,
 # layer names, net files) starts empty every time.
 ROUTE_SAVED = ("scope", "runs", "via_cost", "geometry_generations", "animate", "move_parts", "drift", "placements",
-               "teardrops", "generations", "via_pitch", "layer_dirs", "via_pass", "negotiate", "threads", "pairs", "pair_pull",
+               "teardrops", "generations", "via_pitch", "threads", "pairs", "pair_pull",
                "pair_skew", "pair_zdiff", "until_stop", "open_via_cost", "prefer_width", "gpu",
                "angles_45", "seed", "placement_seed", "hint_groups", "group_order", "hint_pairs",
                "hint_decaps", "hint_rows", "hint_shares", "clear_corridors", "pair_all",
@@ -155,8 +152,7 @@ PLACE_SAVED = ("starts", "gap", "halo", "seed", "iters", "margin", "threads", "s
 
 # Options of the command line that are left out at their default value.
 ROUTE_FLAGS = (("generations", "--generations"), ("via_pitch", "--via-pitch"),
-               ("layer_dirs", "--layer-dirs"), ("via_pass", "--via-pass"),
-               ("negotiate", "--negotiate"), ("prefer_width", "--prefer-width"))
+               ("prefer_width", "--prefer-width"))
 PAIR_FLAGS = (("pair_skew", "--pair-skew"), ("pair_zdiff", "--pair-zdiff"))
 PAIR_SWITCHES = (("pair_all", "--pair-all"), ("via_pairs", "--via-pairs"),
                  ("breakouts", "--breakouts"))

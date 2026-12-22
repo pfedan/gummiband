@@ -67,7 +67,6 @@ Each turns off a behaviour that is on by default (or, for the `GB_NO_*` names, a
 | `GB_PIVOT_ARCS` | `0` turns it off | on | The finished copper gets its last form from its pivots (`relax::pivot_pass`): one arc around each pad corner, via or bundle a track bends around, with the radius of what lies between, and tangent lines. A track keeps the corners the shortcuts gave it where such an arc or line comes too close, and where the own check finds something new. |
 | `GB_SPREAD` | `0` turns it off | on | Where the own check finds tracks too near to something and the passage has room for them, the tracks through it are laid again as one group (`spread::spread`): from one side outwards with the clearance and 2 um, lines and arcs, taken only if the check then finds nothing new. |
 | `GB_LOCAL_RULES` | `0` turns it off | on | Clearance and via rules of a courtyard hold for the search and the geometry steps, not only for the check. |
-| `GB_VIA_WALLS` | set to anything | off | Experiment. In the relaxation a via never comes to rest inside the clearance of a fixed thing (a pad, a hole, kept copper, a keepout): the pushes of the tracks on its other side add up over their pieces and would hold it a few micrometres inside. Where two fixed things leave it no room, it rests between them as before. |
 | `GB_ZIP` | `0` turns it off | on | Pairs the search pulled together close up to their gap at the end (`pairs::zip`). |
 | `GB_GOAL_CHECK` | `0` turns it off | on | A search asks early whether its goal is shut in. The results are the same without, only slower. |
 | `GB_CUTS` | `0` turns it off | on | The search counts the tracks across the second diagonal of two triangles as it counts them on an edge, where both ends of that cut are fixed copper: two tracks do not go through a gap between two pads that has room for one. |
@@ -100,52 +99,15 @@ Seeds and limits for benchmarks, constants under test, and ideas that are off by
 | `GB_OPEN_GENERATIONS` | value | no limit | Benchmarks: the open end stops by itself after this many generations. |
 | `GB_OPEN_POP` | number | 24 | Local search: moves per generation. All that win count, so a large generation wastes little and keeps the cores busy. |
 | `GB_LOCAL_WORK` | number | 1 | Local search: moves per round (`--geometry-generations`) for every connection of the board. |
-| `GB_LOCAL_IT` | number | 160 | Open end: relaxation rounds of a mutant. |
-| `GB_TIGHTEN` | number | 24 | Open end: every this many generations the whole board is cleaned and relaxed, also what no move touched. |
-| `GB_BRANCH_AFTER` | number | 24 | Open end: generations without a gain before a side branch starts. |
-| `GB_BRANCH_LIFE` | number | 32 | Open end: generations a side branch gets. |
-| `GB_BOLD_AIM` | number | 0.8 | Open end: share of the bold moves that aim at an open connection while there is one. |
-| `GB_VIA_PRICE` | set to anything | off | Open end idea: the via price of a move reaches up to what a via is worth in the cost of the result. |
-| `GB_AIR_IT` | number | 120 | Relaxation rounds of the steps that give copper air or make room (`--air`, room for tuning). |
-| `GB_ROOM_ROUNDS` | number | 6 | Rounds of making room for meanders before length tuning. |
 | `GB_FINALISTS` | number | 4 | How many candidates of the search go on to the geometry stage. |
 | `GB_RIVALS` | number | 2 | How many runners-up of the geometry stage are finished next to the winner; the best finished result is the route (0: the winner alone). |
-| `GB_DIRS_ALL` | set to anything | off | Every run of the portfolio uses the preferred layer directions, not every third. |
-| `GB_BALLS` | number | 0 | The connections of the balls of a ball field go before the other signal connections, ring by ring: 1 the innermost ring first, 2 the outermost first (0: off). |
-| `GB_PAIR_VIA` | number | 0 | With `--pairs pull`: a via of a pair net costs this many vias more, and as much again 2 mm or more from where its partner changes layers (0: off). |
 | `GB_PLACE_ROUNDS` | number | 6 | Rounds in which the spots that ask for room push the movable parts (`--move-parts`). |
 | `GB_PLACE_SEARCHES` | number | 2 | How many of those rounds may route the board anew on the shifted parts. |
-| `GB_FLOE_IT` | number | 400 | Relaxation rounds after each step of the parts in a placement round (`--move-parts`). |
-| `GB_FLOE_BAND_IT` | number | 120 | Relaxation rounds after each step of the parts while they drift in the search (`--move-parts` with drift). |
 | `GB_FLOE_ROUNDS` | number | 6 | Rounds in which the tracks push and pull the movable parts before the copper is finished (`--move-parts` with drift). |
 | `GB_FLOE_GAIN` | number | 0.01 | A round of the drift is worth another one when it made the copper shorter by this share (less with a reach of more than 2 mm, in proportion). |
-| `GB_FLOE_BAND` | number | 0.25 | mm a part drifts per round for the force of one track wrapped around it or pulling at it (`--move-parts` with drift). |
-| `GB_PLACE_AFTER_STOP` | set to anything | off | An open end that was stopped still gets the placement rounds. |
-| `GB_NEG_GROWTH` | number | 1.5 | Negotiated routing: factor by which the prices of overflow and crossing grow per round. |
-| `GB_NEG_HISTORY` | number | 1.0 | Negotiated routing: how much a conflict that stays adds to the lasting price of its edge. |
-| `GB_NEG_OVERFLOW` | number | 2.0 | Negotiated routing: starting price per mm of overflow of an edge. |
-| `GB_NEG_CROSSING` | number | 1.5 | Negotiated routing: starting price per crossed track of another net. |
-| `GB_NEG_TIGHT` | number | 3.0 | Negotiated routing: price of a crossing that leaves an edge no room at all. |
-| `GB_NEG_RESERVE` | number | 0.05 | Negotiated routing: room in mm per gap on an edge from which on a crossing is free. |
-| `GB_NEG_VIA` | number | 0 | Negotiated routing: a new via costs at least this many crossings at the price of the round (0: the plain via price). |
-| `GB_NEG_VIA_CAP` | number | 3 | Negotiated routing: the most that GB_NEG_VIA raises the price of a via, as a multiple of the plain via price. |
-| `GB_BACK_COST` | number | 0 | Extra cost per mm of track on the back layer of a board with more than one routing layer (0: off). |
-| `GB_MAXEXP` | number | 400000 | Most expansions of one search for a connection. |
-| `GB_RIPUP` | number | 3 | Rip-up passes of a router run. |
-| `GB_RIPUP_CUT` | set to anything | off | The rip-up of a router run takes out what the open connection runs into on its way through everything, and takes the state back where that costs a connection. |
-| `GB_ESCAPE` | number | 0 | Extra cost in mm for passing right next to a pad of another net that still waits for its route. |
-| `GB_SEARCH_MARGIN` | number | 0.01 | Search: room a track or via asks for beyond its clearance, in mm. |
 | `GB_AREA_ESCAPE` | number | 2 | `areas fill`: extra cost in mm for passing right next to a pad of a net left to the fill of its area, while the other nets are laid. |
 | `GB_AREA_SLACK` | number | 0.035 | `areas fill`: added to every clearance of the fill when the model runs inside the search, in mm; more of it and the search counts on wider strips of fill only. |
-| `GB_SHARE_KIND` | value | all kinds | `--patterns shares`: only the shares of this kind (`neighbours` or `decap`). |
 | `GB_SKEW_WEIGHT` | number | 0.5 | Weight of a mm of skew need in the cost of a candidate. |
-| `GB_REFINE` | number | 0.6 | Triangulation: long obstacle sides get a vertex every this many mm. |
-| `GB_FEET` | number | 0 | Triangulation: a corner within this many mm of a side of other copper puts a vertex at its foot on that side (0: none). |
-| `GB_ROUND_EXACT` | set to anything | off | Search: room next to round copper is measured from the circle, not from the corners of the polygon around it. |
-| `GB_RELAX_IT` | number | 400 | Rounds of a full relaxation. |
-| `GB_RELAX_SETTLE` | number | 0 | Relaxation: up to this many further rounds that only resolve clearances, until nothing moves. |
-| `GB_SPACING` | number | 0.05 | Relaxation: distance of the points on a track in mm. |
-| `GB_COARSE` | value | twice the spacing, at least 0.1 | Relaxation: distance of the points in mm while the bands still move a lot. |
 | `GB_SHIFT` | value | unset | CLI `route`, debugging: `R8:0.3,0;C4:0,-0.2` routes the board with these parts shifted by mm. |
 | `GB_CC_GAP` | value | the gap of `place` | CLI `route --clear-corridors`: gap between the parts placed again, in mm. |
 | `GB_CC_HALO` | value | the halo of `place` | CLI `route --clear-corridors`: halo around the parts placed again, in mm. |

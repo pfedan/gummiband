@@ -190,24 +190,10 @@
     },
     {
       "choices": [],
-      "default": "0.5",
-      "help": "Weight of the preferred layer directions in every third run (0: off).",
-      "kind": "number",
-      "name": "layer_dirs"
-    },
-    {
-      "choices": [],
       "default": "none",
       "help": "Hints from local patterns of the board, comma separated: shares, decaps, rows, pairs, groups, groups-short, all or none.",
       "kind": "text",
       "name": "patterns"
-    },
-    {
-      "choices": [],
-      "default": "4",
-      "help": "Factor on the via cost in the pass that routes connections with vias again and keeps what has fewer vias (0: off).",
-      "kind": "number",
-      "name": "via_pass"
     },
     {
       "choices": [
@@ -270,13 +256,6 @@
       "help": "Experimental, with pairs band: two vias side by side are one via pair that turns with the wide track.",
       "kind": "switch",
       "name": "via_pairs"
-    },
-    {
-      "choices": [],
-      "default": "0",
-      "help": "Every draft negotiates, with this many rounds (0: three of four do, with 20).",
-      "kind": "number",
-      "name": "negotiate"
     },
     {
       "choices": [],

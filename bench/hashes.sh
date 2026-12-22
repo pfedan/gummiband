@@ -74,7 +74,6 @@ list() {
         run "diff_pairs+pairs" --preset quick --pairs band --no-move-parts
         run "diff_pairs+pull" --preset draft --pairs pull --no-move-parts
         run "bus+groups" --preset draft --patterns groups --no-move-parts
-        run "crossing+negotiate" --preset draft --negotiate 20 --no-move-parts
     fi
 }
 

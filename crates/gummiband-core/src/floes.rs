@@ -302,16 +302,15 @@ pub struct Push {
     pub reach: f64,
 }
 
+/// mm a part drifts per round for the force of one track wrapped around it or pulling at it.
+const DRIFT_STEP: f64 = 0.25;
+
 impl Push {
     /// As the board asks: its reach, and the bands at work where its parts may drift.
     pub fn of(board: &Board) -> Push {
         Push {
             press_step: 0.3,
-            band_step: if board.drift {
-                crate::knobs::FLOE_BAND.num()
-            } else {
-                0.0
-            },
+            band_step: if board.drift { DRIFT_STEP } else { 0.0 },
             band_min: 0.5,
             max_step: 0.5,
             reach: board.move_reach,

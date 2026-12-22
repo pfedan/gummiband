@@ -233,12 +233,12 @@ fn initialize_list_load_route() {
         assert!(body.len() > 2000, "a scene and views: {} bytes", body.len());
     }
     // the knobs of the CLI the tool took in later: the open end with a time budget stops by
-    // itself, the via pass can be switched off, the meander spacing is taken
+    // itself, the meander spacing is taken
     let t0 = std::time::Instant::now();
     let r = s.call(
         "route",
         json!({"board": "b1", "runs": 1, "generations": 0, "open_end_seconds": 1.0, "open_via_cost": 10.0,
-            "via_pass": 0.0, "tune_spacing": 1.5}),
+            "tune_spacing": 1.5}),
     );
     assert_eq!(r["routed"], 1, "{r}");
     assert!(

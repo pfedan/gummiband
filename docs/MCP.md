@@ -200,7 +200,7 @@ KiCad shows in the status bar. Optional arguments may be left out.
 | `set_rules` | `board`, `rules`, `replace?` | id of the working copy, path of its `.kicad_dru`, rule count, what Gummiband understood of the rules, `warnings` |
 | `set_net_options` | `board`, `net`, `priority?`, `skip?`, `width?`, `min_width?`, `neck_refs?`, `reset?` | the net's options and effective priority |
 | `try_seeds` | `board`, `seeds?`, `place?`, `route?`, `drc?` | per seed (best first) the placed and routed files, unrouted, Gummiband violations, KiCad DRC errors and unconnected, vias, length; the best seed, the working copy now holding its placement and its routed board |
-| `route` | `board`, `output?`, `max_violations?` and every option of the route pipeline under the name `gummiband route` has it (there as `--kebab-case`): `scope?`, `nets?`, `preset?`, `shove?`, `give?`, `move_parts?`, `move_reach?`, `drift?`, `fixed?`, `plane_layers?`, `areas?`, `pour?`, `area_stitch?`, `field_rules?`, `runs?`, `via_pitch?`, `via_cost?`, `layer_dirs?`, `patterns?`, `via_pass?`, `pairs?`, `pair_pull?`, `pair_skew?`, `pair_zdiff?`, `pair_all?`, `breakouts?`, `via_pairs?`, `negotiate?`, `generations?`, `geometry_generations?`, `seed?`, `frames?`, `open_end_seconds?`, `open_via_cost?`, `air?`, `prefer_width?`, `angles?`, `tune?`, `tune_amplitude?`, `tune_spacing?`, `placements?`, `placement_seed?`, `clear_corridors?`, `net_widths?`, `net_priorities?`, `teardrops?` | the fields of `gummiband route --report` plus session fields (see below): per net numbers, the nets in the way of each unrouted connection, with `pairs` `"band"` one entry per wide track |
+| `route` | `board`, `output?`, `max_violations?` and every option of the route pipeline under the name `gummiband route` has it (there as `--kebab-case`): `scope?`, `nets?`, `preset?`, `shove?`, `give?`, `move_parts?`, `move_reach?`, `drift?`, `fixed?`, `plane_layers?`, `areas?`, `pour?`, `area_stitch?`, `field_rules?`, `runs?`, `via_pitch?`, `via_cost?`, `patterns?`, `pairs?`, `pair_pull?`, `pair_skew?`, `pair_zdiff?`, `pair_all?`, `breakouts?`, `via_pairs?`, `generations?`, `geometry_generations?`, `seed?`, `frames?`, `open_end_seconds?`, `open_via_cost?`, `air?`, `prefer_width?`, `angles?`, `tune?`, `tune_amplitude?`, `tune_spacing?`, `placements?`, `placement_seed?`, `clear_corridors?`, `net_widths?`, `net_priorities?`, `teardrops?` | the fields of `gummiband route --report` plus session fields (see below): per net numbers, the nets in the way of each unrouted connection, with `pairs` `"band"` one entry per wide track |
 | `angles_45` | `path`, `output?`, `nets?` | path of the written `<input>.45.kicad_pcb`, runs of track looked at and changed, length before and after, pieces off the grid, sharp corners, Gummiband's violations before and after |
 | `power_plan` | `board`, `currents? [{net, amps, short_amps?}]`, `temp_rise?`, `apply?` | per power net the IPC-2221 width per layer, the track width to route with, vias per layer change, planes and zones, advice; board notes (GND plane, reference planes); the widths as `.kicad_dru` rules; with `apply` the widths stored as net options |
 | `current_check` | `path`, `paths? [{net, amps, short_amps?, from?, to?, name?}]`, `temp_rise?`, `refill?`, `max_segments?` | per current path the narrow segments, the narrowest single band and the total cross-section between the terminals (pours and vias included) with their position, vias against the current, verdict `ok` or `FLAG` |
@@ -697,8 +697,7 @@ the text comes from the same table as the CLI's `--help`. An argument in the spe
 earlier version still works: the result is the same, and `notes` says what to write now
 ([Old spellings](#old-spellings-of-route)). The defaults: `preset` `"standard"` (how much
 search the route gets, see below), `runs` 4 (a constant, so results do not depend on the machine), `generations` 3,
-`geometry_generations` 3 (these three and `open_end_seconds` are what the preset says), `via_pitch` 0.5 mm, `via_cost` 3.0, `layer_dirs` 0.5 (preferred
-directions per layer for every third run, 0 = off), `pairs` `"off"` (how the two nets of a
+`geometry_generations` 3 (these three and `open_end_seconds` are what the preset says), `via_pitch` 0.5 mm, `via_cost` 3.0, `pairs` `"off"` (how the two nets of a
 differential pair are laid: `"off"` each on its own; `"pull"`, experimental: the search keeps
 the second net near the first one's way on the same layer, and the finished tracks close up to
 the pair's gap wherever they run within 1.5 mm of each other and nothing lies between, which
@@ -710,11 +709,7 @@ class of their own, `pair_all` true for every pair), `pair_pull` (the weight of 
 just outside the pads), `via_pairs` false (experimental: vias side by side as one capsule),
 `pair_skew` 0.1 mm, `pair_zdiff` none. `tune` true (meanders for the
 `length` and `skew` rules of the `.kicad_dru`, written as KiCad tuning patterns),
-`tune_amplitude` 1 mm, `tune_spacing` 2 track widths between meander legs, `negotiate` 0
-(negotiated routing from the start, 20 rounds work well and take about twice the time; with 0
-the search negotiates on its own when it leaves a few connections open), `via_pass`
-4 (factor on the via cost in the pass that routes connections with vias again and keeps what has
-fewer vias, 0 = off), `open_end_seconds` 0 (off; a value keeps improving the result for that many
+`tune_amplitude` 1 mm, `tune_spacing` 2 track widths between meander legs, `open_end_seconds` 0 (off; a value keeps improving the result for that many
 seconds after the normal search, as `--open-end-seconds`; the clock starts when the open end
 starts, so a short budget never cuts the normal search; `open_via_cost`, default 20 mm, is what
 a via is worth when it judges its results; the results that differ from the output in vias and
@@ -858,6 +853,7 @@ The schema of the tool no longer lists them.
 | `keep_all: true`, `nets` | `scope: "finish"`, `nets` |
 | `keep_all: true`, `nets`, `reroute: true`, also with `keep_locked` | `scope: "reroute"`, `nets` |
 | `keep_all: false`, `reroute: false` | nothing: the scope of the board stays |
+| `layer_dirs`, `via_pass`, `negotiate` | nothing: the router decides these itself, a value has no effect and `notes` says so |
 
 `reroute: true` without `keep_all: true` had no meaning and was refused; it still is, and the
 message names `scope` `"reroute"`. `keep_all` and `reroute` without `nets` was refused too:

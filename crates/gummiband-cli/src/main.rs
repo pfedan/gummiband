@@ -137,6 +137,15 @@ struct RouteArgs {
     /// The spelling of earlier versions: with `--keep-all --nets`, now `--scope reroute`.
     #[arg(long, hide = true, conflicts_with = "scope")]
     reroute: bool,
+    /// Of earlier versions, without effect: the router decides this itself.
+    #[arg(long, hide = true)]
+    layer_dirs: Option<f64>,
+    /// Of earlier versions, without effect: the router decides this itself.
+    #[arg(long, hide = true)]
+    via_pass: Option<f64>,
+    /// Of earlier versions, without effect: the router decides this itself.
+    #[arg(long, hide = true)]
+    negotiate: Option<usize>,
     /// Lay only these nets, comma separated. With --scope finish and reroute the others stay as
     /// they are; with fresh and keep_locked they stay unrouted. --scope reroute needs them.
     #[arg(long, value_delimiter = ',')]
@@ -169,10 +178,6 @@ struct RouteArgs {
     /// Via cost in mm of track (the search varies it around this value).
     #[arg(long, default_value_t = defaults::VIA_COST)]
     via_cost: f64,
-    /// Weight of the preferred layer directions (horizontal and vertical in turn) for
-    /// every third run of the portfolio; 0 = off.
-    #[arg(long, default_value_t = defaults::LAYER_DIRS)]
-    layer_dirs: f64,
     /// Hints from local patterns of the board, comma separated: `shares` (pins of a plane net
     /// next to each other share one fan-out via), `decaps` (a decoupling capacitor is
     /// connected to its IC pin first, its via serves both), `rows` (the open end re-lays the
@@ -184,10 +189,6 @@ struct RouteArgs {
     /// docs/guide/options.md.
     #[arg(long, default_value = defaults::PATTERNS)]
     patterns: String,
-    /// Factor on the via cost in the pass that routes connections with vias again and
-    /// keeps what has fewer vias (0 = off).
-    #[arg(long, default_value_t = defaults::VIA_PASS)]
-    via_pass: f64,
     #[arg(long, value_name = "MODE", value_parser = words("pairs"), help = table_help("pairs"))]
     pairs: Option<String>,
     /// The spelling of earlier versions: `--pairs` without a word, now `--pairs band`.
@@ -218,11 +219,6 @@ struct RouteArgs {
     /// turns with the wide track, in place of the circle around both.
     #[arg(long)]
     via_pairs: bool,
-    /// Every draft negotiates, with this many rounds: connections may overfill edges and cross
-    /// for a rising price, see docs/ARCHITECTURE.md. With 0 three of four drafts do, with 20
-    /// rounds (GB_AUTO_NEGOTIATE=0: none).
-    #[arg(long, default_value_t = defaults::NEGOTIATE)]
-    negotiate: usize,
     /// Generations of the order search after the drafts, at most this many and only while
     /// connections are open. [default: what --preset says, 3 with standard]
     #[arg(long)]
@@ -431,6 +427,7 @@ impl RouteArgs {
                 pairs
             }
         };
+        notes.extend(gummiband_app::old::gone(self.layer_dirs, self.via_pass, self.negotiate));
         let opts = RouteOptions {
             scope,
             nets: self.nets.clone(),
@@ -455,9 +452,7 @@ impl RouteArgs {
             runs: self.runs,
             via_pitch: self.via_pitch,
             via_cost: self.via_cost,
-            layer_dirs: self.layer_dirs,
             patterns: self.patterns.clone(),
-            via_pass: self.via_pass,
             pairs,
             pair_pull: self.pair_pull,
             pair_skew: self.pair_skew,
@@ -465,7 +460,6 @@ impl RouteArgs {
             pair_all: self.pair_all,
             breakouts: self.breakouts,
             via_pairs: self.via_pairs,
-            negotiate: self.negotiate,
             generations: self.generations,
             geometry_generations: self.geometry_generations,
             seed: self.seed,
@@ -1340,7 +1334,6 @@ fn main() -> Result<()> {
                         "generation": r.generation,
                         "seed": r.seed,
                         "fanout_first": r.fanout_first,
-                        "layer_dirs": r.layer_dirs,
                         "via_cost": r.via_cost,
                         "routed": r.routed,
                         "connections": r.conns,
@@ -1817,7 +1810,15 @@ mod tests {
 
     /// Flags of earlier versions that `route` still takes and maps onto the options of today
     /// (`gummiband_app::old`). They are hidden: no help lists them.
-    const OLD: &[&str] = &["keep-locked", "keep-all", "reroute", "pairs-switch"];
+    const OLD: &[&str] = &[
+        "keep-locked",
+        "keep-all",
+        "reroute",
+        "layer-dirs",
+        "via-pass",
+        "negotiate",
+        "pairs-switch",
+    ];
 
     /// The long names of `route`, with the global ones; without the hidden flags of earlier
     /// versions, which have to be exactly those of `OLD`.
@@ -2142,6 +2143,16 @@ mod tests {
                 &["--pairs", "--pair-pull", "1"],
                 &["--pairs", "band", "--pair-pull", "1"],
                 &["--pairs is now --pairs band"],
+            ),
+            // what the router decides itself today
+            (
+                &["--layer-dirs", "1", "--via-pass", "0", "--negotiate", "20"],
+                &[],
+                &[
+                    "--layer-dirs 1 is gone, the router decides this itself: leave it out",
+                    "--via-pass 0 is gone, the router decides this itself: leave it out",
+                    "--negotiate 20 is gone, the router decides this itself: leave it out",
+                ],
             ),
             // the switches that scope replaces, in every combination that had a meaning
             (&[], &["--scope", "fresh"], &[]),

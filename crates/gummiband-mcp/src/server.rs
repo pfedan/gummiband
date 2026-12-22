@@ -1027,8 +1027,6 @@ pub struct RouteIn {
     /// With pairs "band", experimental: two vias side by side are one via pair, a capsule that
     /// turns with the wide track (default false).
     pub via_pairs: Option<bool>,
-    /// Weight of the preferred layer directions in every third run (default 0.5, 0: off).
-    pub layer_dirs: Option<f64>,
     /// Hints from the local patterns of board_patterns, comma separated (default none), as
     /// `gummiband route --patterns`. All are opt-in because none wins on every board:
     /// `groups` (connections between two chips or a chip and a connector as one block in pin
@@ -1105,12 +1103,6 @@ pub struct RouteIn {
     pub via_pitch: Option<f64>,
     /// Via cost in mm of track (default 3, as the CLI).
     pub via_cost: Option<f64>,
-    /// Every draft negotiates, with this many rounds. With the default 0 three of four do, with
-    /// 20 rounds.
-    pub negotiate: Option<usize>,
-    /// Factor on the via cost in the pass that routes connections with vias again and keeps
-    /// what has fewer vias (default 4; 0: off), as `gummiband route --via-pass`.
-    pub via_pass: Option<f64>,
     /// Open end with a time budget: after the normal search keep improving for this many
     /// seconds, then finish the best result (default: what `preset` says, 0 = off with
     /// "standard", 600 with "final"), as `gummiband route --open-end-seconds`. The budget starts when the open end starts, so it never cuts the
@@ -1178,6 +1170,17 @@ pub struct RouteIn {
     #[serde(default)]
     #[schemars(skip)]
     pub reroute: Option<bool>,
+    // These three went, the router decides itself; they are taken and have no effect
+    // (`gummiband_app::old::gone`).
+    #[serde(default)]
+    #[schemars(skip)]
+    pub layer_dirs: Option<f64>,
+    #[serde(default)]
+    #[schemars(skip)]
+    pub via_pass: Option<f64>,
+    #[serde(default)]
+    #[schemars(skip)]
+    pub negotiate: Option<usize>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -3428,6 +3431,7 @@ fn route_options(p: &RouteIn, loaded_keep: bool) -> Result<(RouteOptions, Vec<Re
             pairs
         }
     };
+    respelled.extend(gummiband_app::old::gone(p.layer_dirs, p.via_pass, p.negotiate));
     let opts = RouteOptions {
         scope,
         nets: p.nets.clone().unwrap_or_default(),
@@ -3459,9 +3463,7 @@ fn route_options(p: &RouteIn, loaded_keep: bool) -> Result<(RouteOptions, Vec<Re
         runs: p.runs,
         via_pitch: p.via_pitch.unwrap_or(d.via_pitch),
         via_cost: p.via_cost.unwrap_or(d.via_cost),
-        layer_dirs: p.layer_dirs.unwrap_or(d.layer_dirs),
         patterns: p.patterns.clone().unwrap_or(d.patterns),
-        via_pass: p.via_pass.unwrap_or(d.via_pass),
         pairs,
         pair_pull: p.pair_pull,
         pair_skew: p.pair_skew.unwrap_or(d.pair_skew),
@@ -3469,7 +3471,6 @@ fn route_options(p: &RouteIn, loaded_keep: bool) -> Result<(RouteOptions, Vec<Re
         pair_all: p.pair_all.unwrap_or(d.pair_all),
         breakouts: p.breakouts.unwrap_or(d.breakouts),
         via_pairs: p.via_pairs.unwrap_or(d.via_pairs),
-        negotiate: p.negotiate.unwrap_or(d.negotiate),
         generations: p.generations,
         geometry_generations: p.geometry_generations,
         seed: p.seed,
@@ -4701,7 +4702,14 @@ mod tests {
 
     /// Arguments of an earlier version that `route` still takes and maps onto the options of
     /// today (`gummiband_app::old`). None of them is in the schema or in a description.
-    const OLD: &[&str] = &["keep_locked", "keep_all", "reroute"];
+    const OLD: &[&str] = &[
+        "keep_locked",
+        "keep_all",
+        "reroute",
+        "layer_dirs",
+        "via_pass",
+        "negotiate",
+    ];
 
     /// Every option of the pipeline is an argument of `route` under its name, and `route` has no
     /// option of the pipeline that the table lacks. The CLI has the same test against the same
@@ -4999,6 +5007,21 @@ mod tests {
                 json!({"scope": "finish"}),
                 "keep_all: true, reroute: false is now scope: \"finish\"",
             ),
+            (
+                json!({"layer_dirs": 1}),
+                json!({}),
+                "layer_dirs: 1 is gone, the router decides this itself: leave it out",
+            ),
+            (
+                json!({"via_pass": 0}),
+                json!({}),
+                "via_pass: 0 is gone, the router decides this itself: leave it out",
+            ),
+            (
+                json!({"negotiate": 20}),
+                json!({}),
+                "negotiate: 20 is gone, the router decides this itself: leave it out",
+            ),
         ];
         // what the router is told, which is what decides the result
         let told = |o: &RouteOptions| {
@@ -5026,7 +5049,11 @@ mod tests {
         for old in OLD {
             assert!(schema["properties"].get(old).is_none(), "{old} is in the schema");
             // and each is still taken
-            let v = json!({"board": "b1", "keep_all": true, "nets": ["A"], *old: true});
+            let given = match *old {
+                "layer_dirs" | "via_pass" | "negotiate" => json!(1),
+                _ => json!(true),
+            };
+            let v = json!({"board": "b1", "keep_all": true, "nets": ["A"], *old: given});
             assert!(serde_json::from_value::<RouteIn>(v).is_ok(), "{old}");
         }
         // in a session that keeps the locked copper, false takes it out and nothing leaves it in

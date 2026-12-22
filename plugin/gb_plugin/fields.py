@@ -255,17 +255,6 @@ ROUTE_TABS: Tuple = (
             float_field("via_pitch", "Via grid pitch (mm):",
                         "Spacing of the sites where vias may go. Finer finds more ways through "
                         "tight spots and takes longer.", 0.1, 5, 0.05),
-            float_field("layer_dirs", "Layer direction weight:",
-                        "How strongly every third run prefers horizontal and vertical tracks on "
-                        "alternating layers. 0 = off.", 0, 10, 0.1),
-            float_field("via_pass", "Via removal factor:",
-                        "Factor on the via cost in the pass that routes connections with vias "
-                        "again and keeps what has fewer vias. 0 = off.", 0, 50, 0.5),
-            int_field("negotiate", "Negotiation rounds:",
-                      "A second search from the start in which connections compete for room at a "
-                      "rising price. 20 rounds work well and take about twice the time. With 0 "
-                      "the search negotiates on its own when it leaves a few connections open.",
-                      0, 200),
             THREADS,
             Field("gpu", "Relax on the GPU (experimental, macOS)",
                   "Runs most of the track relaxation as a compute shader. Needs a gummiband binary "

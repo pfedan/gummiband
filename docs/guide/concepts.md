@@ -294,9 +294,7 @@ of 304 seconds:
 ## Priorities and order
 
 Connections are routed in order of their net class priority (lower first); plane fan-outs are
-routed first or last depending on the attempt. Every third attempt gives the layers preferred
-directions (horizontal and vertical in turn, `--layer-dirs`), which keeps bus like boards tidy;
-the other attempts route without that preference, and the best result wins. When a connection finds no room, nearby
+routed first or last depending on the attempt, and the best result wins. When a connection finds no room, nearby
 connections are ripped up and rerouted; when that fails, the connection is marked unrouted and
 the local search aims at it later. A few attempts with different orders run in
 parallel (the portfolio). Most of them negotiate: at first connections may cross and overfill a

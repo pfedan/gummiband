@@ -981,7 +981,7 @@ What it does that we took up:
   `bga_dense` loses all 23 violating pieces; `parts_multi_feed` takes 130 vias instead of 99
   and `four_signal_layers` 109 instead of 96, `bus` 18 instead of 26. So: fewer violations
   and open connections, about as much length, a few percent more vias with the small search,
-  none with the full one. It stays behind `GB_RIPUP_CUT` until `bench/compare.py` has run with
+  none with the full one. It stays behind `GB_RIPUP_CUT` (built in since 2026-12-22) until `bench/compare.py` has run with
   the KiCad DRC; both hash lists are unchanged.
 - **Its corpus as a second set of real boards.** `bench/prepare-krt.sh` fetches nine of its
   unrouted boards (ESP-Prog, a sonde, a split-flap driver, Tigard, Watchy, an interface board,
@@ -1233,7 +1233,8 @@ project file is routed with KiCad's defaults for the hole clearance (0.25 mm) an
 via (0.5 mm). The edge clearance without a project stays at 0.3 mm (KiCad: 0.5 mm).
 
 Open: a width of its own for tracks in a field (0.5 mm pitch), and the findings of a few
-micrometres that the relaxation leaves (`GB_VIA_WALLS`, an experiment, off).
+micrometres that the relaxation leaves (vias that stay out of every fixed clearance were tried
+and went again, see "Fewer options").
 
 ## Small findings after the route: net ties and the second diagonal (2026-11-29)
 
@@ -1387,7 +1388,8 @@ that ended with 1.5 and 1.9 times the vias.
 - Corne: 479 of 480 on both seeds, 219 and 231 vias, 15 and 18 findings at 4 spots, 33 to 35 CPU
   minutes. The version before was stopped after 56 CPU minutes, still at the geometry of its
   second search (480/480, 319 vias, 241 findings at that point).
-- **Open: the last connection of Arty.** Seeds 1 to 6 now: seeds 1 and 2 complete, one connection
+- **Open: the last connection of Arty** (since then half of the seeds complete, see "Fewer
+  options"). Seeds 1 to 6 now: seeds 1 and 2 complete, one connection
   open in the other four, no findings, 5 to 13 CPU minutes. The version before was complete on
   seeds 1, 2 and 4 (seed 4 with 296 vias; seed 3 had a complete draft in its second search when it
   was stopped), mostly by the number of whole boards it routed. So on a board this dense the
@@ -1403,3 +1405,48 @@ that ended with 1.5 and 1.9 times the vias.
 - Gone with the old flow: the second negotiated search, the geometry generations and the switches
   `GB_WINDOW`, `GB_MERGE`, `GB_SPOT_FADE`, `GB_GEO_SCREEN`, `GB_FULL` and `GB_NEG_ONLY`. New:
   `GB_LOCAL_WORK`.
+
+## Fewer options (2026-12-22)
+
+`route` had collected options and `GB_` variables that nobody could choose between without
+measuring first. Each option that steers the search was measured alone against the defaults, on
+the LED controller, Duo, Injector, Splitflap driver, Tigard, ESP-Prog and Sonde U with seeds 1 and
+2 (cost is 2 per via and 0.05 per mm, the mean over the 14 runs; every run without findings
+unless noted). The defaults leave 2
+connections open there, the one of ESP-Prog on both seeds.
+
+| Changed | Cost | CPU | Open | Decision |
+| --- | --- | --- | --- | --- |
+| `--layer-dirs 0` | +0.1 % | | 2 | Gone, with its code. Arty is the same to the last via without it. |
+| `--via-pass 0` | +0.9 % | no gain | 2 | The pass stays, its price (4) is a constant. |
+| `--negotiate 20` | 0.0 % | +6 % | 2 | Gone: three of four drafts negotiate anyway. |
+| `--via-cost 2` | +2.9 % | | 2 | The option stays, 3 is right. |
+| `--via-cost 4.5` | +0.9 % | +27 % | 4 | |
+| `--via-pitch 0.4` | +3.8 % | +27 % | 4 | The option stays for tight spots, 0.5 is right. |
+| `--patterns shares,decaps` | -0.5 % (Duo -5.4, ESP-Prog +4.2) | -4 % | 2, 4 findings | Stays opt-in. |
+| `--patterns rows` | -0.5 % | +5 % | 2 | Stays opt-in, the gain is within the noise. |
+| `--patterns groups` | +0.7 % (LED controller -3.6, Tigard +5.5) | +24 % | 4, 6 findings | Stays opt-in. |
+| `--patterns all` | +0.4 % | -3 % | 2, 2 findings | |
+| `--pairs pull` | +0.6 % | +3 % | 2 | Stays: it asks for something, coupled pairs. |
+| `GB_VIA_WALLS` | +0.3 % | -6 % | 2, 1 finding | Gone, with its code. |
+| `GB_ROUND_EXACT` | -0.2 % | -7 % | 2 | Gone, with its code: four boards the same, one better, one worse. |
+| `GB_RIPUP_CUT` | +0.2 % | -1 % | 3 | Built in, see below. |
+
+- The old arguments `layer_dirs`, `via_pass` and `negotiate` are still taken by the CLI and the
+  MCP server, have no effect and say so.
+- 38 `GB_` variables fewer (91 to 53): experiments that lost are gone with their code, numbers
+  that no measurement had turned are constants.
+- **The exact rip-up** (`Router::rip_cut`). In every draft that negotiates it left fewer
+  connections open on Arty, and on Duo one more: all three negotiated drafts were complete with
+  the guess and one short with it. The results of the drafts do not depend on the seed, so that is
+  the board and not luck. Now one of the three rips up exactly, and so do all order
+  generations, which only run where every draft left something open. Arty, seeds 1 to 10, with
+  `--no-move-parts`: 5 complete instead of 2, 5 connections open in all instead of 13, 199 instead
+  of 201 CPU seconds each. Duo is complete on both seeds, ESP-Prog costs 5 % more, the other
+  boards are the same as without it. One pass of the guess and then the exact one completed none
+  of seeds 1 to 8 (13 open), the exact one and then the guess one of them (7 open). Watchy,
+  which has more connections than room: 186 of 192 on seeds 1 and 2, before 186 and 184. Corne: 479 and 480 of
+  480 on seeds 1 and 2, before 479 on both, with 14 and 17 findings instead of 15 and 18 and 38
+  and 30 CPU minutes instead of 30 and 30.
+- In KiCad 10 one thing more on ESP-Prog, seed 1: a track 0.44 mm from the edge. That board has
+  no project file, and then the router keeps 0.3 mm to the edge where KiCad asks for 0.5 mm.
