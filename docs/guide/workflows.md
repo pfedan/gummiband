@@ -158,7 +158,7 @@ Effort knobs, from cheap to expensive:
 | Want | Do |
 | --- | --- |
 | more orders tried per phase | `--runs 8` (the default 4 is a constant; runs are spread over the threads) |
-| the last open connections | `--generations 6`, then `--until-stop` |
+| the last open connections | another `--seed`, then `--until-stop` |
 | fewer violations in the drawn tracks | `--until-stop`, or more than the default 3 `--geometry-generations` |
 | fewer vias | `--via-cost 5` |
 | shorter tracks, more vias | `--via-cost 1.5` |

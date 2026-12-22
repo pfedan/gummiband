@@ -354,11 +354,11 @@ class AdvancedCommandTest(unittest.TestCase):
                                "--runs", "4", "--via-cost", "3.0", "--geometry-generations", "0"])
 
     def test_changed_values_reach_the_router(self):
-        opts = runner.RouteOptions(generations=5, via_pitch=0.25, negotiate=20, threads=4,
+        opts = runner.RouteOptions(generations=7, via_pitch=0.25, negotiate=20, threads=4,
                                    plane_layers=["In1.Cu", "In2.Cu"], net_widths="/p/w.json",
                                    net_priorities="/p/p.json")
         cmd = runner.build_command("gb", Path("b"), Path("o"), opts)
-        for flag, value in (("--generations", "5"), ("--via-pitch", "0.25"), ("--negotiate", "20"),
+        for flag, value in (("--generations", "7"), ("--via-pitch", "0.25"), ("--negotiate", "20"),
                             ("--threads", "4"), ("--plane-layers", "In1.Cu,In2.Cu"),
                             ("--net-widths", "/p/w.json"), ("--net-priorities", "/p/p.json")):
             self.assertEqual(cmd[cmd.index(flag) + 1], value)

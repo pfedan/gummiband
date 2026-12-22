@@ -1362,13 +1362,6 @@ fn full_cost(c: &Candidate) -> f64 {
     c.stats.cost() + c.stats.violations.unwrap_or(0) as f64 * 1000.0 + c.stats.shorts.unwrap_or(0) as f64 * 5000.0
 }
 
-/// Cost of a relaxed candidate that the local search goes on from: a finding is worth a via, a
-/// short six.
-fn start_cost(c: &Candidate) -> f64 {
-    let findings = c.stats.violations.unwrap_or(0) + 5 * c.stats.shorts.unwrap_or(0);
-    c.stats.cost() + findings as f64 * VIA_WEIGHT
-}
-
 /// Rounds of the negotiation of the runs that negotiate on their own.
 pub const AUTO_NEGOTIATE: usize = 20;
 
@@ -1599,10 +1592,7 @@ pub fn route_fixed(
         .collect();
     portfolio.extend(judged.iter().map(|c| c.0.stats.clone()));
     let open = search.open_end.is_some();
-    let goes_on = (rounds > 0 || open) && judged[0].1.is_some();
-    // the local search resolves most findings within a round, and takes long over vias and length
-    let price = |c: &Candidate| if goes_on { start_cost(c) } else { full_cost(c) };
-    judged.sort_by(|a, b| price(&a.0).total_cmp(&price(&b.0)));
+    judged.sort_by(|a, b| full_cost(&a.0).total_cmp(&full_cost(&b.0)));
     // The runners-up. The numbers of the choice are taken before the finishing steps, and
     // those take away nine tenths of the findings of one candidate and a fifth of another's.
     // So the best few are finished as well, and the finished results decide (below).
