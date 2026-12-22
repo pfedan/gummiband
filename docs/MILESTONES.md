@@ -1445,6 +1445,8 @@ connections open there, the one of ESP-Prog on both seeds.
   of 201 CPU seconds each. Duo is complete on both seeds, ESP-Prog costs 5 % more, the other
   boards are the same as without it. One pass of the guess and then the exact one completed none
   of seeds 1 to 8 (13 open), the exact one and then the guess one of them (7 open). Watchy,
-  which has more connections than room: 186 of 192 on seeds 1 and 2, before 186 and 184.
+  which has more connections than room: 186 of 192 on seeds 1 and 2, before 186 and 184. Corne: 479 and 480 of
+  480 on seeds 1 and 2, before 479 on both, with 14 and 17 findings instead of 15 and 18 and 38
+  and 30 CPU minutes instead of 30 and 30.
 - In KiCad 10 one thing more on ESP-Prog, seed 1: a track 0.44 mm from the edge. That board has
   no project file, and then the router keeps 0.3 mm to the edge where KiCad asks for 0.5 mm.
