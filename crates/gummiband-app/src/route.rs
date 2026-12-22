@@ -36,18 +36,12 @@ pub mod defaults {
     pub const VIA_PITCH: f64 = 0.5;
     /// Via cost in mm of track.
     pub const VIA_COST: f64 = 3.0;
-    /// Weight of the preferred layer directions.
-    pub const LAYER_DIRS: f64 = 0.5;
     /// Hints from local patterns.
     pub const PATTERNS: &str = "none";
-    /// Factor on the via cost in the via pass.
-    pub const VIA_PASS: f64 = 4.0;
     /// Weight of the pull between the two nets of a differential pair, with `pairs` pull.
     pub const PAIR_PULL: f64 = 1.0;
     /// Length difference left within a pair in mm.
     pub const PAIR_SKEW: f64 = 0.1;
-    /// Rounds of negotiated routing for every draft (0: three of four negotiate on their own).
-    pub const NEGOTIATE: usize = 0;
     /// Generations of the order search while connections are open.
     pub const GENERATIONS: usize = 3;
     /// Rounds of the local search.
@@ -328,10 +322,8 @@ pub struct RouteOptions {
     pub runs: Option<usize>,
     pub via_pitch: f64,
     pub via_cost: f64,
-    pub layer_dirs: f64,
     /// Hints from local patterns, comma separated (`gummiband_core::patterns::hints`).
     pub patterns: String,
-    pub via_pass: f64,
     /// How differential pairs are laid.
     pub pairs: Pairs,
     /// Weight of the pull between the two nets of a pair. None: [`defaults::PAIR_PULL`] with
@@ -344,7 +336,6 @@ pub struct RouteOptions {
     pub pair_all: bool,
     pub breakouts: bool,
     pub via_pairs: bool,
-    pub negotiate: usize,
     /// Generations of the order search. None: what the preset says, see
     /// [`RouteOptions::generations`].
     pub generations: Option<usize>,
@@ -411,9 +402,7 @@ impl Default for RouteOptions {
             runs: None,
             via_pitch: defaults::VIA_PITCH,
             via_cost: defaults::VIA_COST,
-            layer_dirs: defaults::LAYER_DIRS,
             patterns: defaults::PATTERNS.to_string(),
-            via_pass: defaults::VIA_PASS,
             pairs: Pairs::Off,
             pair_pull: None,
             pair_skew: defaults::PAIR_SKEW,
@@ -421,7 +410,6 @@ impl Default for RouteOptions {
             pair_all: false,
             breakouts: false,
             via_pairs: false,
-            negotiate: defaults::NEGOTIATE,
             generations: None,
             geometry_generations: None,
             seed: None,
@@ -697,10 +685,7 @@ impl RouteOptions {
         let hints = gummiband_core::patterns::hints(&self.patterns).map_err(anyhow::Error::msg)?;
         Ok(RouterConfig {
             via_cost: self.via_cost,
-            layer_dirs: self.layer_dirs,
             pair_pull: self.pair_pull(),
-            via_pass: self.via_pass,
-            negotiate: self.negotiate,
             ..Default::default()
         }
         .with_hints(&hints))

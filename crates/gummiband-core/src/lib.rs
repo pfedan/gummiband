@@ -50,8 +50,6 @@ pub struct RunStats {
     pub seed: u64,
     pub fanout_first: bool,
     pub via_cost: f64,
-    /// Weight of the layer directions in this run (see [`RouterConfig`]).
-    pub layer_dirs: f64,
     /// Via pass of this run (see [`RouterConfig`]).
     pub via_pass: f64,
     /// Rounds of negotiation of this run (see [`RouterConfig`], 0 = plain).
@@ -494,7 +492,6 @@ fn lost_run(board: &Board, sub: &Substrate, cfg: RouterConfig, generation: usize
         seed: cfg.seed,
         fanout_first: cfg.fanout_first,
         via_cost: cfg.via_cost,
-        layer_dirs: cfg.layer_dirs,
         via_pass: cfg.via_pass,
         negotiate: cfg.negotiate,
         generation,
@@ -632,7 +629,6 @@ fn candidate(
         seed: cfg.seed,
         fanout_first: cfg.fanout_first,
         via_cost: cfg.via_cost,
-        layer_dirs: cfg.layer_dirs,
         via_pass: cfg.via_pass,
         negotiate: cfg.negotiate,
         generation,
@@ -1408,13 +1404,6 @@ pub fn route_fixed(
                 via_cost: base.via_cost * spread * if dear && negotiate > 0 { NEGOTIATED_VIA } else { 1.0 },
                 // the via pass comes later, on the finalists alone
                 via_pass: 0.0,
-                // and so are the layer directions: every third run uses them, if there is a
-                // choice of layers
-                layer_dirs: if i % 3 == 2 && board.routing_layers().iter().count() > 1 {
-                    base.layer_dirs
-                } else {
-                    0.0
-                },
                 watch: if i == 0 { search.lead("portfolio") } else { None },
                 ..base.clone()
             }

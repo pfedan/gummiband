@@ -391,7 +391,7 @@ boards, and because it comes back to a connection it can ask a high price for a 
 the one of a plain run (`NEGOTIATED_VIA`), about what a via is worth in the result, where a plain
 run at that price leaves many connections open. The plain run takes a fraction of the time and
 wins where there are more connections than room on the layers (ULX3S), which no price settles.
-`--negotiate N` lets every run negotiate with N rounds. A board with soft copper (finishing nets
+A board with soft copper (finishing nets
 with shove, see below) does not negotiate, its router cannot (`Router::run`).
 
 Before, a negotiation was a second whole search, taken up only when the plain one had left

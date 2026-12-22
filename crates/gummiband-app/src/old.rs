@@ -43,7 +43,7 @@ impl Respelled {
                 .collect::<Vec<_>>()
                 .join(" ")
         };
-        format!("{} is now {}", side(&self.old), side(&self.now))
+        self.line(side)
     }
 
     /// The line for a caller of the MCP tool: `pairs: true is now pairs: "band"`.
@@ -59,8 +59,38 @@ impl Respelled {
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        format!("{} is now {}", side(&self.old), side(&self.now))
+        self.line(side)
     }
+
+    fn line(&self, side: impl Fn(&[(&'static str, Given)]) -> String) -> String {
+        if self.now.is_empty() {
+            format!(
+                "{} is gone, the router decides this itself: leave it out",
+                side(&self.old)
+            )
+        } else {
+            format!("{} is now {}", side(&self.old), side(&self.now))
+        }
+    }
+}
+
+/// The options that went because no value of them gained anything over what the router does by
+/// itself (measured on 2026-12-22, docs/MILESTONES.md): the preferred layer directions, the price of the via
+/// pass and the rounds of the negotiation. A value is taken and has no effect.
+pub fn gone(layer_dirs: Option<f64>, via_pass: Option<f64>, negotiate: Option<usize>) -> Vec<Respelled> {
+    [
+        ("layer_dirs", layer_dirs),
+        ("via_pass", via_pass),
+        ("negotiate", negotiate.map(|n| n as f64)),
+    ]
+    .into_iter()
+    .filter_map(|(name, given)| {
+        Some(Respelled {
+            old: vec![(name, Given::Number(given?))],
+            now: Vec::new(),
+        })
+    })
+    .collect()
 }
 
 /// `pairs` when it was not given as a word. It was a switch for the wide track (`switch`: the

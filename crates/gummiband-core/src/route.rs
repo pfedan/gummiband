@@ -30,9 +30,6 @@ pub struct RouterConfig {
     pub pair_pull: f64,
     /// Factor on the via cost in the pass that routes connections with vias again (0 = off).
     pub via_pass: f64,
-    /// Weight of the preferred directions: routing layers alternate between horizontal and
-    /// vertical, a step costs this much extra per mm across its layer's direction (0 = off).
-    pub layer_dirs: f64,
     /// Route plane fan-outs before signal nets.
     pub fanout_first: bool,
     /// Expansion limit per connection search.
@@ -115,7 +112,6 @@ impl Default for RouterConfig {
     fn default() -> Self {
         RouterConfig {
             via_cost: 3.0,
-            layer_dirs: 0.0,
             pair_pull: 0.0,
             via_pass: 4.0,
             fanout_first: true,
@@ -1249,16 +1245,6 @@ impl<'a> Router<'a> {
             .ref_map
             .get_or_init(|| crate::refplane::RefMap::build(self.board, &self.sub.layers).map(std::sync::Arc::new))
             .as_deref()
-    }
-
-    /// Extra cost of the step a-b on routing layer li for leaving the layer's preferred
-    /// direction (even layers horizontal, odd ones vertical).
-    fn across(&self, li: usize, a: Point, b: Point) -> f64 {
-        if self.cfg.layer_dirs <= 0.0 {
-            return 0.0;
-        }
-        let d = b - a;
-        self.cfg.layer_dirs * if li % 2 == 0 { d.y.abs() } else { d.x.abs() }
     }
 
     /// Escape penalty for crossing edge e: an end vertex on a pad of another net that still
@@ -3053,13 +3039,7 @@ impl<'a> Router<'a> {
                     node.g + escape + price
                 } else {
                     let step = node.pos.dist(q);
-                    node.g
-                        + step
-                        + self.across(lu, node.pos, q)
-                        + ref_price(lu, node.pos, q)
-                        + escape
-                        + self.pull(guide, lu, q, step)
-                        + price
+                    node.g + step + ref_price(lu, node.pos, q) + escape + self.pull(guide, lu, q, step) + price
                 };
                 let kind = NK::Tri {
                     t: t2,
