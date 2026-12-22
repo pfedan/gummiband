@@ -186,7 +186,7 @@ fn pick(s: &State, stale: usize, boldness: usize, bandit: Option<&Bandit>, focus
     near.truncate(want);
     // what is open goes first
     near.sort_by_key(|&ci| !r.conn_segs[ci].is_empty());
-    let (factor, arm) = if ideas.via_price || ideas.bandit {
+    let (factor, arm) = if ideas.bandit {
         let k = match bandit.filter(|_| ideas.bandit) {
             Some(b) => b.draw(rng),
             None => (rng.next() % ARMS as u64) as usize,
@@ -261,7 +261,7 @@ fn row_move(s: &State, rng: &mut Rng) -> Option<Move> {
 /// A bold move for a side branch: a way for an open connection, while there are any, or a whole
 /// area, more of it with every branch that failed.
 fn bold(s: &State, level: usize, focus: &Focus, rng: &mut Rng) -> Move {
-    if !s.router.unrouted().is_empty() && rng.unit() < ideas().bold_aim {
+    if !s.router.unrouted().is_empty() && rng.unit() < BOLD_AIM {
         return aim(s, 1 + level, focus, rng);
     }
     let (at, _) = spot(s, focus, rng);
@@ -669,6 +669,20 @@ fn clear_ways(r: &mut Router, aim: &Aim, conns: &mut Vec<usize>, lost: &mut Vec<
         lost.extend(todo[1..].iter().copied().filter(|&cj| !r.route_one(cj)));
     }
 }
+
+/// Relaxation rounds of a move of the local search.
+const MOVE_ROUNDS: usize = 160;
+/// Generations after which the whole board is cleaned and relaxed, also what no move touched.
+const TIGHTEN_EVERY: usize = 24;
+/// Generations without a gain before a side branch starts, and how many it gets.
+const BRANCH_AFTER: usize = 24;
+const BRANCH_LIFE: usize = 32;
+/// Share of the bold moves that aim at an open connection while there is one.
+const BOLD_AIM: f64 = 0.8;
+/// Relaxation rounds of the steps that give copper air or make room.
+const AIR_ROUNDS: usize = 120;
+/// Rounds of making room for meanders before length tuning.
+const ROOM_ROUNDS: usize = 6;
 
 /// Generations a round of the local search has at least.
 const LEAST_ROUND: usize = 4;
@@ -1107,7 +1121,7 @@ fn relax_all(board: &Board, sub: &Substrate, c: &mut Candidate, cfg: &relax::Rel
 /// rest stays as it is.
 fn settle(board: &Board, sub: &Substrate, c: &mut Candidate, best: &Candidate, cfg: &relax::RelaxConfig) {
     let cfg = relax::RelaxConfig {
-        iterations: knobs::AIR_IT.num::<f64>() as usize,
+        iterations: AIR_ROUNDS,
         margin: relax::RelaxConfig::default().margin,
         ..cfg.clone()
     };
@@ -1138,7 +1152,7 @@ fn clean_spots(board: &Board, sub: &Substrate, best: &Candidate, log: bool) -> O
         return None;
     }
     let cfg = relax::RelaxConfig {
-        iterations: knobs::AIR_IT.num::<f64>() as usize,
+        iterations: AIR_ROUNDS,
         tension: 0.0,
         via_edge: true,
         ..Default::default()
@@ -1206,14 +1220,14 @@ pub(crate) fn make_room(
         .for_each(|t| t.width = t.width.max(target(t.net)));
     let base = relax::RelaxConfig::default();
     let cfg = relax::RelaxConfig {
-        iterations: knobs::AIR_IT.num::<f64>() as usize,
+        iterations: AIR_ROUNDS,
         tension: 0.0,
         margin: base.margin + reserve,
         via_edge: true,
         taut: false,
         ..base.clone()
     };
-    for _ in 0..knobs::ROOM_ROUNDS.num::<f64>() as usize {
+    for _ in 0..ROOM_ROUNDS {
         relax_all(board, sub, &mut c, &cfg);
         let left = check::check(board, &c.geo);
         if left.is_empty() {
@@ -1264,7 +1278,7 @@ pub(crate) fn give_air(board: &Board, sub: &Substrate, best: &Candidate, air: f6
     let mut c = before.clone();
     let base = relax::RelaxConfig::default();
     let cfg = relax::RelaxConfig {
-        iterations: knobs::AIR_IT.num::<f64>() as usize,
+        iterations: AIR_ROUNDS,
         tension: 0.0,
         margin: base.margin + air,
         via_edge: true,
@@ -1423,7 +1437,7 @@ pub(crate) fn run(
     let mut budget = rounds * per_round;
     let open = search.open_end.is_some();
     let local = relax::RelaxConfig {
-        iterations: knobs::LOCAL_IT.num::<f64>() as usize,
+        iterations: MOVE_ROUNDS,
         via_edge: true,
         ..Default::default()
     };
@@ -1431,7 +1445,6 @@ pub(crate) fn run(
         via_edge: true,
         ..Default::default()
     };
-    let tighten_every = knobs::TIGHTEN.num::<f64>() as usize;
     let log = knobs::log(knobs::Log::Open);
     let t0 = std::time::Instant::now();
     let mut front = Front::default();
@@ -1441,8 +1454,6 @@ pub(crate) fn run(
     let mut stale = 0;
     let mut generation = 0;
     // a side branch and the generations it has left; every one that fails makes the next bolder
-    let branch_after = knobs::BRANCH_AFTER.num::<f64>() as usize;
-    let branch_life = knobs::BRANCH_LIFE.num::<f64>() as usize;
     let mut side: Option<(State, usize)> = None;
     let mut level = 0;
     let mut bandit = Bandit::new();
@@ -1457,7 +1468,7 @@ pub(crate) fn run(
             search.report(OPEN_END_PHASE, &best.cand);
         }
         generation += 1;
-        if side.is_none() && stale >= branch_after {
+        if side.is_none() && stale >= BRANCH_AFTER {
             let floor = best.cand.stats.routed.saturating_sub(2);
             let mut lane = Rng(rng.next());
             let starts = generation_of(moves, &mut |_| bold(&best, level, &focus, &mut lane), &|_, m| {
@@ -1473,7 +1484,7 @@ pub(crate) fn run(
                 .into_iter()
                 .filter_map(|(_, s)| s)
                 .min_by(|a, b| open_cost(&a.cand).total_cmp(&open_cost(&b.cand)))
-                .map(|s| (s, branch_life));
+                .map(|s| (s, BRANCH_LIFE));
             if side.is_none() {
                 level += 1;
             }
@@ -1533,7 +1544,7 @@ pub(crate) fn run(
             if on_side {
                 if let Some(side) = side.as_mut().filter(|s| better(&c.cand, &s.0.cand)) {
                     if Mark::of(&side.0.cand).beaten_by(&Mark::of(&c.cand)) {
-                        side.1 = branch_life;
+                        side.1 = BRANCH_LIFE;
                     }
                     side.0 = c;
                 }
@@ -1556,7 +1567,7 @@ pub(crate) fn run(
         if let Some(p) = promising.filter(|p| p.cand.stats.routed > best.cand.stats.routed)
             && side.as_ref().is_none_or(|s| better(&p.cand, &s.0.cand))
         {
-            side = Some((p, branch_life));
+            side = Some((p, BRANCH_LIFE));
         }
         if let Some((s, left)) = side.take() {
             if better(&s.cand, &best.cand) {
@@ -1580,7 +1591,7 @@ pub(crate) fn run(
             round_mark = now;
         }
         // now and then the whole board, also what has been asleep all the time
-        if generation % tighten_every == 0 || generation == budget {
+        if generation % TIGHTEN_EVERY == 0 || generation == budget {
             if let Some(c) = clean_spots(board, sub, &best.cand, log) {
                 best.cand = c;
                 wins += 1;
@@ -1671,11 +1682,8 @@ pub(crate) fn run(
 /// The experiments switched on for this run.
 #[derive(Clone, Copy, Debug)]
 struct Ideas {
-    /// `GB_VIA_PRICE`: the via price of a move reaches up to what a via is worth in the cost of
-    /// the result (40 mm of track), not only four times the normal price of the router.
-    via_price: bool,
     /// `GB_BANDIT`: the via price of a move is drawn by what has won on this board so far
-    /// (Thompson sampling over the prices of `via_price`). On by default; `GB_BANDIT=0` switches
+    /// (Thompson sampling over [`price_arms`]). On by default; `GB_BANDIT=0` switches
     /// it off.
     bandit: bool,
     /// `GB_AIM_COST=share`: that share of the moves aims at an expensive routed connection, see
@@ -1687,9 +1695,6 @@ struct Ideas {
     /// without clearance spots nearly every one of them looked hopeless, so no side branch started
     /// and the level climbed by one per generation.
     prune: bool,
-    /// `GB_BOLD_AIM=share`: that share of the bold moves that start a side branch aims at an open
-    /// connection while there is one; the rest take a whole area (default 0.8).
-    bold_aim: f64,
     /// A new via that reaches the plane of its net stays in it when it is moved past a sleeping
     /// track (see `place_new_vias`). On by default; `GB_PLANE_HOLD=0` switches it off.
     plane_hold: bool,
@@ -1700,11 +1705,9 @@ struct Ideas {
 fn ideas() -> &'static Ideas {
     static IDEAS: std::sync::OnceLock<Ideas> = std::sync::OnceLock::new();
     IDEAS.get_or_init(|| Ideas {
-        via_price: knobs::VIA_PRICE.on(),
         bandit: knobs::BANDIT.on(),
         aim_cost: knobs::AIM_COST.num(),
         prune: knobs::PRUNE.on(),
-        bold_aim: knobs::BOLD_AIM.num(),
         plane_hold: knobs::PLANE_HOLD.on(),
         plane_log: knobs::log(knobs::Log::Plane),
     })

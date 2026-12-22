@@ -1,8 +1,7 @@
 //! Where do the clearance findings of a relaxed candidate come from?
-//! Usage: stage_viol BOARD [--settle N] [--list]
+//! Usage: stage_viol BOARD [--list]
 //! One unrelaxed routing from a small search (GB_NO_RELAX), then the relaxation without the
-//! shortcuts (the chains as the rounds leave them), with further settle rounds, and with the
-//! shortcuts. The spots of the own check per stage, and which of them the shortcuts made.
+//! shortcuts (the chains as the rounds leave them) and with them. The spots of the own check per stage, and which of them the shortcuts made.
 
 use gummiband_core::check::{self, Violation};
 use gummiband_core::relax::{RelaxConfig, relax};
@@ -55,11 +54,6 @@ fn main() -> anyhow::Result<()> {
     unsafe { std::env::set_var("GB_NO_RELAX", "1") };
     let args: Vec<String> = std::env::args().collect();
     let list = args.iter().any(|a| a == "--list");
-    let settle: usize = args
-        .iter()
-        .position(|a| a == "--settle")
-        .and_then(|i| args.get(i + 1)?.parse().ok())
-        .unwrap_or(400);
     let kb = gummiband_kicad::read_board(std::path::Path::new(&args[1]), &Default::default())?;
     let search = SearchConfig {
         population: 4,
@@ -96,25 +90,9 @@ fn main() -> anyhow::Result<()> {
             },
         ),
         (
-            "chains settled",
-            RelaxConfig {
-                taut: false,
-                settle,
-                ..d.clone()
-            },
-        ),
-        (
             "taut",
             RelaxConfig {
                 taut: true,
-                ..d.clone()
-            },
-        ),
-        (
-            "taut settled",
-            RelaxConfig {
-                taut: true,
-                settle,
                 ..d.clone()
             },
         ),

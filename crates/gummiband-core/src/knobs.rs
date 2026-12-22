@@ -384,100 +384,30 @@ knobs! {
         "Local search: moves per generation. All that win count, so a large generation wastes little and keeps the cores busy.";
     LOCAL_WORK = "GB_LOCAL_WORK", Experiment, Num, "1",
         "Local search: moves per round (`--geometry-generations`) for every connection of the board.";
-    LOCAL_IT = "GB_LOCAL_IT", Experiment, Num, "160",
-        "Open end: relaxation rounds of a mutant.";
-    TIGHTEN = "GB_TIGHTEN", Experiment, Num, "24",
-        "Open end: every this many generations the whole board is cleaned and relaxed, also what no move touched.";
-    BRANCH_AFTER = "GB_BRANCH_AFTER", Experiment, Num, "24",
-        "Open end: generations without a gain before a side branch starts.";
-    BRANCH_LIFE = "GB_BRANCH_LIFE", Experiment, Num, "32",
-        "Open end: generations a side branch gets.";
-    BOLD_AIM = "GB_BOLD_AIM", Experiment, Num, "0.8",
-        "Open end: share of the bold moves that aim at an open connection while there is one.";
-    VIA_PRICE = "GB_VIA_PRICE", Experiment, Set, "off",
-        "Open end idea: the via price of a move reaches up to what a via is worth in the cost of the result.";
-    AIR_IT = "GB_AIR_IT", Experiment, Num, "120",
-        "Relaxation rounds of the steps that give copper air or make room (`--air`, room for tuning).";
-    ROOM_ROUNDS = "GB_ROOM_ROUNDS", Experiment, Num, "6",
-        "Rounds of making room for meanders before length tuning.";
     FINALISTS = "GB_FINALISTS", Experiment, Num, "4",
         "How many candidates of the search go on to the geometry stage.";
     RIVALS = "GB_RIVALS", Experiment, Num, "2",
         "How many runners-up of the geometry stage are finished next to the winner; the best finished result is the route (0: the winner alone).";
-    DIRS_ALL = "GB_DIRS_ALL", Experiment, Set, "off",
-        "Every run of the portfolio uses the preferred layer directions, not every third.";
-    BALLS = "GB_BALLS", Experiment, Num, "0",
-        "The connections of the balls of a ball field go before the other signal connections, ring by ring: 1 the innermost ring first, 2 the outermost first (0: off).";
-    PAIR_VIA = "GB_PAIR_VIA", Experiment, Num, "0",
-        "With `--pairs pull`: a via of a pair net costs this many vias more, and as much again 2 mm or more from where its partner changes layers (0: off).";
     PLACE_ROUNDS = "GB_PLACE_ROUNDS", Experiment, Num, "6",
         "Rounds in which the spots that ask for room push the movable parts (`--move-parts`).";
     PLACE_SEARCHES = "GB_PLACE_SEARCHES", Experiment, Num, "2",
         "How many of those rounds may route the board anew on the shifted parts.";
-    FLOE_IT = "GB_FLOE_IT", Experiment, Num, "400",
-        "Relaxation rounds after each step of the parts in a placement round (`--move-parts`).";
-    FLOE_BAND_IT = "GB_FLOE_BAND_IT", Experiment, Num, "120",
-        "Relaxation rounds after each step of the parts while they drift in the search (`--move-parts` with drift).";
     FLOE_ROUNDS = "GB_FLOE_ROUNDS", Experiment, Num, "6",
         "Rounds in which the tracks push and pull the movable parts before the copper is finished (`--move-parts` with drift).";
     FLOE_GAIN = "GB_FLOE_GAIN", Experiment, Num, "0.01",
         "A round of the drift is worth another one when it made the copper shorter by this share (less with a reach of more than 2 mm, in proportion).";
     FLOE_LOG = "GB_FLOE_LOG", Log, Set, "off",
         "Print why each part stopped short in a round of `--move-parts`.";
-    FLOE_BAND = "GB_FLOE_BAND", Experiment, Num, "0.25",
-        "mm a part drifts per round for the force of one track wrapped around it or pulling at it (`--move-parts` with drift).";
-    PLACE_AFTER_STOP = "GB_PLACE_AFTER_STOP", Experiment, Set, "off",
-        "An open end that was stopped still gets the placement rounds.";
-    NEG_GROWTH = "GB_NEG_GROWTH", Experiment, Num, "1.5",
-        "Negotiated routing: factor by which the prices of overflow and crossing grow per round.";
-    NEG_HISTORY = "GB_NEG_HISTORY", Experiment, Num, "1.0",
-        "Negotiated routing: how much a conflict that stays adds to the lasting price of its edge.";
-    NEG_OVERFLOW = "GB_NEG_OVERFLOW", Experiment, Num, "2.0",
-        "Negotiated routing: starting price per mm of overflow of an edge.";
-    NEG_CROSSING = "GB_NEG_CROSSING", Experiment, Num, "1.5",
-        "Negotiated routing: starting price per crossed track of another net.";
-    NEG_TIGHT = "GB_NEG_TIGHT", Experiment, Num, "3.0",
-        "Negotiated routing: price of a crossing that leaves an edge no room at all.";
-    NEG_RESERVE = "GB_NEG_RESERVE", Experiment, Num, "0.05",
-        "Negotiated routing: room in mm per gap on an edge from which on a crossing is free.";
-    NEG_VIA = "GB_NEG_VIA", Experiment, Num, "0",
-        "Negotiated routing: a new via costs at least this many crossings at the price of the round (0: the plain via price).";
-    NEG_VIA_CAP = "GB_NEG_VIA_CAP", Experiment, Num, "3",
-        "Negotiated routing: the most that GB_NEG_VIA raises the price of a via, as a multiple of the plain via price.";
-    BACK_COST = "GB_BACK_COST", Experiment, Num, "0",
-        "Extra cost per mm of track on the back layer of a board with more than one routing layer (0: off).";
-    MAXEXP = "GB_MAXEXP", Experiment, Num, "400000",
-        "Most expansions of one search for a connection.";
-    RIPUP = "GB_RIPUP", Experiment, Num, "3",
-        "Rip-up passes of a router run.";
     RIPUP_CUT = "GB_RIPUP_CUT", Experiment, Set, "off",
         "The rip-up of a router run takes out what the open connection runs into on its way through everything, and takes the state back where that costs a connection.";
-    ESCAPE = "GB_ESCAPE", Experiment, Num, "0",
-        "Extra cost in mm for passing right next to a pad of another net that still waits for its route.";
-    SEARCH_MARGIN = "GB_SEARCH_MARGIN", Experiment, Num, "0.01",
-        "Search: room a track or via asks for beyond its clearance, in mm.";
     AREA_ESCAPE = "GB_AREA_ESCAPE", Experiment, Num, "2",
         "`areas fill`: extra cost in mm for passing right next to a pad of a net left to the fill of its area, while the other nets are laid.";
     AREA_SLACK = "GB_AREA_SLACK", Experiment, Num, "0.035",
         "`areas fill`: added to every clearance of the fill when the model runs inside the search, in mm; more of it and the search counts on wider strips of fill only.";
-    SHARE_KIND = "GB_SHARE_KIND", Experiment, Value, "all kinds",
-        "`--patterns shares`: only the shares of this kind (`neighbours` or `decap`).";
     SKEW_WEIGHT = "GB_SKEW_WEIGHT", Experiment, Num, "0.5",
         "Weight of a mm of skew need in the cost of a candidate.";
-    REFINE = "GB_REFINE", Experiment, Num, "0.6",
-        "Triangulation: long obstacle sides get a vertex every this many mm.";
-    FEET = "GB_FEET", Experiment, Num, "0",
-        "Triangulation: a corner within this many mm of a side of other copper puts a vertex at its foot on that side (0: none).";
     ROUND_EXACT = "GB_ROUND_EXACT", Experiment, Set, "off",
         "Search: room next to round copper is measured from the circle, not from the corners of the polygon around it.";
-    RELAX_IT = "GB_RELAX_IT", Experiment, Num, "400",
-        "Rounds of a full relaxation.";
-    RELAX_SETTLE = "GB_RELAX_SETTLE", Experiment, Num, "0",
-        "Relaxation: up to this many further rounds that only resolve clearances, until nothing moves.";
-    SPACING = "GB_SPACING", Experiment, Num, "0.05",
-        "Relaxation: distance of the points on a track in mm.";
-    COARSE = "GB_COARSE", Experiment, Value, "twice the spacing, at least 0.1",
-        "Relaxation: distance of the points in mm while the bands still move a lot.";
     SHIFT = "GB_SHIFT", Experiment, Value, "unset",
         "CLI `route`, debugging: `R8:0.3,0;C4:0,-0.2` routes the board with these parts shifted by mm.";
     CC_GAP = "GB_CC_GAP", Experiment, Value, "the gap of `place`",

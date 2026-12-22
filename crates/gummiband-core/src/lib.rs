@@ -1050,7 +1050,7 @@ fn drift_round(
         sub_cfg,
         &relax::RelaxConfig {
             // a spot that asks for room needs the copper settled to go away
-            iterations: knobs::FLOE_IT.num(),
+            iterations: 400,
             // as the search relaxed it, but for the vias on planes: with `via_edge` the tracks
             // would leave the pads another way than they do, and the first step would be
             // judged on that
@@ -1137,7 +1137,7 @@ fn drift_with_bands(
         return None;
     }
     let cfg = relax::RelaxConfig {
-        iterations: knobs::FLOE_BAND_IT.num(),
+        iterations: 120,
         via_planes: true,
         ..Default::default()
     };
@@ -1258,10 +1258,7 @@ fn place_and_route(
     let mut offsets: HashMap<String, geom::Point> = res.offsets.clone();
     let mut best_score = PlaceScore::of(&board.with_offsets(&offsets), &res);
     let mut best = (sub, res);
-    // GB_PLACE_AFTER_STOP: an open end that was stopped still gets the rounds that keep the
-    // topology
-    let after_stop = search.open_end.is_some() && knobs::PLACE_AFTER_STOP.on();
-    let halted = || search.stopped() && !after_stop;
+    let halted = || search.stopped();
     // the watch draws the parts where the copper of its views lies
     let show_parts = |at: &HashMap<String, geom::Point>| {
         if let Some(w) = &search.watch {
@@ -1413,7 +1410,7 @@ pub fn route_fixed(
                 via_pass: 0.0,
                 // and so are the layer directions: every third run uses them, if there is a
                 // choice of layers
-                layer_dirs: if (i % 3 == 2 || knobs::DIRS_ALL.on()) && board.routing_layers().iter().count() > 1 {
+                layer_dirs: if i % 3 == 2 && board.routing_layers().iter().count() > 1 {
                     base.layer_dirs
                 } else {
                     0.0

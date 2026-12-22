@@ -22,10 +22,6 @@ mod gpu;
 #[derive(Debug, Clone)]
 pub struct RelaxConfig {
     pub iterations: usize,
-    /// Up to this many further rounds that only resolve clearances, until a round moves nothing.
-    /// The last quarter of `iterations` is a fixed number of such rounds, and on a dense board
-    /// tracks and vias are still answering each other when it ends.
-    pub settle: usize,
     /// Target point spacing along a track in mm.
     pub spacing: f64,
     /// Fraction of the way to the neighbour midpoint per round.
@@ -59,9 +55,8 @@ pub struct RelaxConfig {
 impl Default for RelaxConfig {
     fn default() -> Self {
         RelaxConfig {
-            iterations: knobs::RELAX_IT.num(),
-            settle: knobs::RELAX_SETTLE.num(),
-            spacing: knobs::SPACING.num(),
+            iterations: 400,
+            spacing: 0.05,
             tension: 0.25,
             margin: 0.008,
             max_step: 0.03,
@@ -909,7 +904,7 @@ pub fn relax_while(
     let clr = |n: u32| board.class_of(n).clearance.max(board.rules.min_clearance);
     let t_start = std::time::Instant::now();
     // coarse points while the bands move a lot, fine points for the final clearance work
-    let coarse = knobs::COARSE.get().unwrap_or((cfg.spacing * 2.0).max(0.1));
+    let coarse = (cfg.spacing * 2.0).max(0.1);
     let mut tracks: Vec<Vec<Point>> = geo.tracks.iter().map(|t| resample(&t.pts, coarse)).collect();
     let taps = tap_targets(&geo.tracks);
     let rails: Vec<[Option<Rail>; 2]> = if cfg.via_edge {
@@ -1191,7 +1186,7 @@ pub fn relax_while(
     // the largest move of a point or via in the last round that only resolved clearances
     let mut largest = f64::INFINITY;
     // a relaxation without rounds stays one: it only takes the shortcuts
-    let rounds = cfg.iterations + if cfg.iterations > 0 { cfg.settle } else { 0 };
+    let rounds = cfg.iterations;
     for it in 0..rounds {
         if !go_on() {
             return false;
